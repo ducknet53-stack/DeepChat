@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="tr" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>DeepChat</title>
+<meta name="description" content="DeepChat — Türkçe yapay zekâ sohbeti.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Cpath fill='%234D7CFE' d='M24 4C13 4 4 12.3 4 22.6c0 5.8 2.9 11 7.4 14.3-.3 2.3-1.2 4.9-2.8 7 3.4-.4 6.7-1.7 9.3-3.6 1.9.5 4 .7 6.1.7 11 0 20-8.3 20-18.6S35 4 24 4z'/%3E%3Cpath fill='none' stroke='%23fff' stroke-width='3.4' stroke-linecap='round' d='M12 21c3-3.4 6-3.4 9 0s6 3.4 9 0M12 28c3-3.4 6-3.4 9 0s6 3.4 9 0'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.9.0/styles/github.min.css" id="hljs-light">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.9.0/styles/github-dark.min.css" id="hljs-dark" disabled>
+</head>
+<body>
+
+<!-- Logo: kendi çizimimiz, konuşma balonu + dalga -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="logo-mark" viewBox="0 0 48 48">
+      <path fill="currentColor" d="M24 4C13 4 4 12.3 4 22.6c0 5.8 2.9 11 7.4 14.3-.3 2.3-1.2 4.9-2.8 7 3.4-.4 6.7-1.7 9.3-3.6 1.9.5 4 .7 6.1.7 11 0 20-8.3 20-18.6S35 4 24 4z"/>
+      <path fill="none" stroke="#fff" stroke-width="3.4" stroke-linecap="round" d="M12 21c3-3.4 6-3.4 9 0s6 3.4 9 0M12 28c3-3.4 6-3.4 9 0s6 3.4 9 0"/>
+    </symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m20 20-3.8-3.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-sidebar" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9.5 4v16" stroke="currentColor" stroke-width="1.8"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 8v8M8 12h8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5 12 5s9.5 7 9.5 7-3.5 7-9.5 7S2.5 12 2.5 12Z" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.7"/></symbol>
+    <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M4 4l16 16M9.9 5.2A9.6 9.6 0 0 1 12 5c6 0 9.5 7 9.5 7a17.6 17.6 0 0 1-3 3.9M6.1 6.9A17.4 17.4 0 0 0 2.5 12S6 19 12 19c1.5 0 2.9-.4 4.1-1" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+    <symbol id="i-atom" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1.6" fill="currentColor"/><ellipse cx="12" cy="12" rx="10" ry="4.2" fill="none" stroke="currentColor" stroke-width="1.5"/><ellipse cx="12" cy="12" rx="10" ry="4.2" transform="rotate(60 12 12)" fill="none" stroke="currentColor" stroke-width="1.5"/><ellipse cx="12" cy="12" rx="10" ry="4.2" transform="rotate(120 12 12)" fill="none" stroke="currentColor" stroke-width="1.5"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M3 12h18M12 3c2.7 2.6 4 5.7 4 9s-1.3 6.4-4 9c-2.7-2.6-4-5.7-4-9s1.3-6.4 4-9Z" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
+    <symbol id="i-clip" viewBox="0 0 24 24"><path d="m20 12.5-8.2 8.2a5 5 0 0 1-7-7L13 5.5a3.3 3.3 0 0 1 4.7 4.7l-8.2 8.2a1.7 1.7 0 0 1-2.4-2.4l7.4-7.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5m0 0-6 6m6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" transform="translate(2 2)" fill="none" stroke="currentColor" stroke-width="1.7"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4L16.5 3.5Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 3v4h-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-like" viewBox="0 0 24 24"><path d="M7 21v-9H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h3m0 14h9.6a2 2 0 0 0 2-1.6l1.2-6A2 2 0 0 0 17.8 11H14l.8-4.2A2.4 2.4 0 0 0 10.6 4L7 7v14Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></symbol>
+    <symbol id="i-dislike" viewBox="0 0 24 24"><path d="M17 3v9h3a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-3m0-14H7.4a2 2 0 0 0-2 1.6l-1.2 6A2 2 0 0 0 6.2 13H10l-.8 4.2A2.4 2.4 0 0 0 13.4 20L17 17V3Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></symbol>
+    <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+    <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 3v13m0-13L8 7m4-4 4 4M5 13v7a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-dots" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.7" fill="currentColor"/><circle cx="12" cy="12" r="1.7" fill="currentColor"/><circle cx="19" cy="12" r="1.7" fill="currentColor"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.5 4.5l1.4 1.4m12.2 12.2 1.4 1.4m0-15-1.4 1.4M5.9 18.1l-1.4 1.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m4 12.5 5 5L20 6.5" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></symbol>
+  </defs>
+</svg>
+
+<!-- ============ KAYIT / GİRİŞ ============ -->
+<main id="auth-view" class="auth-view" hidden>
+  <div class="auth-box">
+    <div class="brand brand-auth">
+      <svg class="brand-mark"><use href="#logo-mark"/></svg>
+      <span class="brand-name">DeepChat</span>
+    </div>
+
+    <!-- Kayıt -->
+    <form id="signup-form" class="auth-form" novalidate>
+      <p class="auth-info">Tek bir DeepChat hesabıyla tüm DeepChat hizmetlerine erişebilirsiniz.</p>
+      <label class="pill-field">
+        <input type="email" id="su-email" placeholder="E-posta adresi" autocomplete="email">
+      </label>
+      <label class="pill-field">
+        <input type="password" id="su-password" placeholder="Şifre" autocomplete="new-password">
+        <button type="button" class="eye-btn" data-eye="su-password" aria-label="Şifreyi göster"><svg><use href="#i-eye"/></svg></button>
+      </label>
+      <label class="pill-field">
+        <input type="password" id="su-password2" placeholder="Şifreyi onayla" autocomplete="new-password">
+        <button type="button" class="eye-btn" data-eye="su-password2" aria-label="Şifreyi göster"><svg><use href="#i-eye"/></svg></button>
+      </label>
+      <label class="pill-field pill-code">
+        <input type="text" id="su-code" placeholder="Kod" inputmode="numeric" autocomplete="one-time-code">
+        <span class="code-divider"></span>
+        <button type="button" id="send-code-btn" class="code-btn">Kodu gönder</button>
+      </label>
+      <p class="auth-terms">Kaydolarak, DeepChat'in <a href="#" data-legal="terms">Kullanım Koşulları</a> ve <a href="#" data-legal="privacy">Gizlilik Politikası</a>'nı kabul etmiş olursunuz.</p>
+      <p class="auth-msg" id="su-msg" role="status"></p>
+      <button type="submit" class="primary-btn" id="su-submit">Kayıt Ol</button>
+      <button type="button" class="auth-switch" id="goto-login">Giriş yap</button>
+    </form>
+
+    <!-- Giriş -->
+    <form id="login-form" class="auth-form" novalidate hidden>
+      <p class="auth-info">DeepChat hesabınla giriş yap, sohbetine kaldığın yerden devam et.</p>
+      <label class="pill-field">
+        <input type="email" id="li-email" placeholder="Telefon numarası / e-posta adresi" autocomplete="email">
+      </label>
+      <label class="pill-field">
+        <input type="password" id="li-password" placeholder="Şifre" autocomplete="current-password">
+        <button type="button" class="eye-btn" data-eye="li-password" aria-label="Şifreyi göster"><svg><use href="#i-eye"/></svg></button>
+      </label>
+      <div class="auth-links">
+        <a href="#" id="forgot-link">Şifrenizi mi unuttunuz?</a>
+        <a href="#" id="goto-signup">Kayıt ol</a>
+      </div>
+      <p class="auth-terms">Giriş yaparak, DeepChat'in <a href="#" data-legal="terms">Kullanım Koşulları</a> ve <a href="#" data-legal="privacy">Gizlilik Politikası</a>'nı kabul etmiş olursunuz.</p>
+      <p class="auth-msg" id="li-msg" role="status"></p>
+      <button type="submit" class="primary-btn" id="li-submit">Giriş yap</button>
+    </form>
+
+    <div id="setup-note" class="setup-note" hidden>
+      <span class="preview-badge">Önizleme modu</span>
+      <p>Kurulum bekleniyor: Supabase bağlantısı henüz yapılmadı, gerçek kayıt/giriş çalışmıyor.</p>
+      <button type="button" class="preview-btn" id="preview-enter">Önizleme modunda gez</button>
+    </div>
+  </div>
+  <footer class="auth-footer">DeepChat · <a href="#" data-legal="terms">Kullanım Koşulları</a> · <a href="#" data-legal="privacy">Gizlilik Politikası</a> · <a href="#" id="contact-link">Bize Ulaşın</a></footer>
+</main>
+
+<!-- ============ SOHBET ============ -->
+<div id="chat-view" class="chat-view" hidden>
+  <div id="drawer-overlay" class="drawer-overlay" hidden></div>
+
+  <aside id="sidebar" class="sidebar">
+    <div class="sidebar-top">
+      <div class="brand brand-side">
+        <svg class="brand-mark"><use href="#logo-mark"/></svg>
+        <span class="brand-name">DeepChat</span>
+      </div>
+      <div class="sidebar-top-actions">
+        <button class="icon-btn" id="search-btn" aria-label="Sohbetlerde ara" title="Ara"><svg><use href="#i-search"/></svg></button>
+        <button class="icon-btn" id="collapse-btn" aria-label="Yan listeyi kapat" title="Yan listeyi kapat"><svg><use href="#i-sidebar"/></svg></button>
+      </div>
+    </div>
+    <div class="search-row" id="search-row" hidden>
+      <input type="search" id="search-input" placeholder="Sohbetlerde ara">
+    </div>
+    <button class="new-chat-btn" id="new-chat-btn"><svg><use href="#i-plus"/></svg> Yeni sohbet</button>
+    <span class="preview-badge preview-badge-side" id="preview-badge" hidden>Önizleme modu</span>
+    <nav class="chat-list" id="chat-list" aria-label="Sohbet geçmişi"></nav>
+    <div class="profile-row">
+      <button class="profile-btn" id="profile-btn">
+        <span class="avatar" id="profile-avatar">D</span>
+        <span class="profile-mail" id="profile-mail">deepchat</span>
+        <svg class="profile-dots"><use href="#i-dots"/></svg>
+      </button>
+      <div class="profile-menu" id="profile-menu" hidden>
+        <button data-menu="settings">Ayarlar</button>
+        <button data-menu="help">Yardım ve geri bildirim</button>
+        <button data-menu="logout">Oturumu kapat</button>
+      </div>
+    </div>
+  </aside>
+
+  <section class="main-area" id="main-area">
+    <header class="main-top">
+      <div class="main-top-left">
+        <button class="icon-btn mobile-only" id="hamburger-btn" aria-label="Yan listeyi aç"><svg><use href="#i-menu"/></svg></button>
+        <div class="collapsed-tools" id="collapsed-tools" hidden>
+          <svg class="brand-mark brand-mark-sm"><use href="#logo-mark"/></svg>
+          <span class="tool-pill">
+            <button class="icon-btn" id="expand-btn" aria-label="Yan listeyi aç" title="Yan listeyi aç"><svg><use href="#i-sidebar"/></svg></button>
+            <button class="icon-btn" id="new-chat-btn-2" aria-label="Yeni sohbet" title="Yeni sohbet"><svg><use href="#i-plus"/></svg></button>
+          </span>
+        </div>
+        <span class="chat-title-top" id="chat-title-top"></span>
+      </div>
+      <button class="icon-btn" id="share-top-btn" aria-label="Sohbeti paylaş" title="Paylaş" hidden><svg><use href="#i-share"/></svg></button>
+    </header>
+
+    <div class="scroll-area" id="scroll-area">
+      <div class="empty-state" id="empty-state">
+        <h1 class="greeting"><svg class="brand-mark greeting-mark"><use href="#logo-mark"/></svg><span id="greeting-text">Merhaba, sohbetimize başlayalım</span></h1>
+      </div>
+      <div class="messages" id="messages"></div>
+    </div>
+
+    <div class="composer-wrap" id="composer-wrap">
+      <div class="composer" id="composer">
+        <div class="attach-chip" id="attach-chip" hidden>
+          <svg><use href="#i-clip"/></svg><span id="attach-name"></span>
+          <button class="icon-btn icon-btn-sm" id="attach-remove" aria-label="Eki kaldır"><svg><use href="#i-x"/></svg></button>
+        </div>
+        <textarea id="composer-input" rows="1" placeholder="DeepChat'e mesaj gönder"></textarea>
+        <div class="composer-row">
+          <div class="composer-left">
+            <button type="button" class="toggle-pill" id="deepthink-toggle" aria-pressed="false">
+              <svg><use href="#i-atom"/></svg> Derin Düşünme
+              <span class="tooltip">Cevap vermeden önce düşünür, karmaşık problemleri çözer</span>
+            </button>
+            <button type="button" class="toggle-pill is-on" id="search-toggle" aria-pressed="true">
+              <svg><use href="#i-globe"/></svg> Akıllı Arama
+              <span class="tooltip">Gerektiğinde web'i arar</span>
+            </button>
+          </div>
+          <div class="composer-right">
+            <button type="button" class="icon-btn" id="attach-btn" aria-label="Dosya ekle" title="Dosya ekle"><svg><use href="#i-clip"/></svg></button>
+            <input type="file" id="attach-input" hidden>
+            <button type="button" class="send-btn" id="send-btn" aria-label="Gönder" disabled><svg><use href="#i-up"/></svg></button>
+          </div>
+        </div>
+      </div>
+      <p class="ai-note" id="ai-note" hidden>Yapay zeka tarafından oluşturulmuştur, sadece referans amaçlıdır.</p>
+    </div>
+  </section>
+</div>
+
+<!-- ============ AYARLAR ============ -->
+<div class="modal-overlay" id="settings-overlay" hidden>
+  <div class="settings-modal" role="dialog" aria-modal="true" aria-label="Ayarlar">
+    <button class="icon-btn settings-close" id="settings-close" aria-label="Kapat"><svg><use href="#i-x"/></svg></button>
+    <aside class="settings-nav">
+      <h2>Ayarlar</h2>
+      <button class="settings-tab is-active" data-tab="general">Genel</button>
+      <button class="settings-tab" data-tab="profile">Profil</button>
+      <button class="settings-tab" data-tab="data">Veri</button>
+      <button class="settings-tab" data-tab="about">Hakkında</button>
+    </aside>
+    <section class="settings-body">
+      <div class="settings-pane" data-pane="general">
+        <h3>Tema</h3>
+        <div class="theme-cards">
+          <button class="theme-card" data-theme-choice="light">
+            <span class="theme-preview theme-preview-light"><svg><use href="#i-sun"/></svg></span>
+            <span>Açık</span>
+          </button>
+          <button class="theme-card" data-theme-choice="dark">
+            <span class="theme-preview theme-preview-dark"><svg><use href="#i-moon"/></svg></span>
+            <span>Koyu</span>
+          </button>
+          <button class="theme-card" data-theme-choice="system">
+            <span class="theme-preview theme-preview-system"><svg><use href="#i-sun"/></svg><svg><use href="#i-moon"/></svg></span>
+            <span>Sistem</span>
+          </button>
+        </div>
+        <div class="settings-row">
+          <span>Dil</span>
+          <select id="lang-select" class="settings-select">
+            <option value="system">Sistem</option>
+            <option value="tr">Türkçe</option>
+          </select>
+        </div>
+      </div>
+      <div class="settings-pane" data-pane="profile" hidden>
+        <h3>Profil</h3>
+        <div class="profile-head">
+          <span class="avatar avatar-lg" id="settings-avatar">D</span>
+          <div>
+            <div class="profile-name" id="settings-name">DeepChat kullanıcısı</div>
+            <div class="profile-sub" id="settings-mail">—</div>
+          </div>
+        </div>
+        <div class="settings-row"><span>İsim</span><span class="settings-value" id="settings-name-2">—</span></div>
+        <div class="settings-row"><span>E-posta</span><span class="settings-value" id="settings-mail-2">—</span></div>
+        <div class="settings-row">
+          <span>Şifre</span>
+          <span class="settings-value">••••••
+            <button class="text-btn" id="change-password-btn">Değiştir</button>
+          </span>
+        </div>
+        <p class="settings-msg" id="profile-msg" role="status"></p>
+      </div>
+      <div class="settings-pane" data-pane="data" hidden>
+        <h3>Veri</h3>
+        <div class="settings-row">
+          <span>Tüm sohbetleri sil</span>
+          <button class="danger-btn" id="delete-all-btn">Sil</button>
+        </div>
+        <div class="settings-row">
+          <span>Sohbet geçmişini dışa aktar</span>
+          <button class="neutral-btn" id="export-btn">Dışa aktar</button>
+        </div>
+        <p class="settings-msg" id="data-msg" role="status"></p>
+      </div>
+      <div class="settings-pane" data-pane="about" hidden>
+        <h3>Hakkında</h3>
+        <p class="about-text">DeepChat, Türkçe yapay zekâ sohbet uygulamasıdır. Cevaplar yapay zekâ tarafından oluşturulur, sadece referans amaçlıdır.</p>
+        <button class="about-link" data-legal="terms">Kullanım Koşulları</button>
+        <button class="about-link" data-legal="privacy">Gizlilik Politikası</button>
+      </div>
+    </section>
+  </div>
+</div>
+
+<!-- ============ YASAL / BİLGİ MODALI ============ -->
+<div class="modal-overlay" id="legal-overlay" hidden>
+  <div class="legal-modal" role="dialog" aria-modal="true">
+    <button class="icon-btn settings-close" id="legal-close" aria-label="Kapat"><svg><use href="#i-x"/></svg></button>
+    <h2 id="legal-title"></h2>
+    <div class="legal-body" id="legal-body"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.9.0/highlight.min.js"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

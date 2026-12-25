@@ -1,0 +1,848 @@
+"use strict";
+/* DeepChat v1 — vanilla JS tek sayfa uygulaması */
+const $ = (s, r) => (r || document).querySelector(s);
+const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+const CFG = window.DEEPCHAT_CONFIG || {};
+const SUPABASE_READY = Boolean(CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY && window.supabase);
+const sb = SUPABASE_READY ? window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY) : null;
+
+const state = {
+  user: null,            // Supabase kullanıcısı
+  preview: false,        // önizleme modu (kurulum yokken)
+  chats: [],             // {id,title,createdAt,messages:[{role,content,attach?,vote?}]}
+  activeChatId: null,
+  deepThink: false,
+  smartSearch: true,
+  attachName: null,
+  streaming: false,
+  waitingLabel: "",
+  abort: null,
+  searchQuery: ""
+};
+
+const GREETINGS = [
+  "Merhaba, sohbetimize başlayalım",
+  "Merhaba, size nasıl yardımcı olabilirim?",
+  "Merhaba, bugün ne yapalım?"
+];
+
+/* ---------- yardımcılar ---------- */
+function toast(msg) {
+  const t = $("#toast");
+  t.textContent = msg; t.hidden = false;
+  clearTimeout(t._h); t._h = setTimeout(() => { t.hidden = true; }, 2600);
+}
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+function maskEmail(email) {
+  if (!email || !email.includes("@")) return email || "DeepChat";
+  const [name, domain] = email.split("@");
+  if (name.length <= 4) return email;
+  return name.slice(0, 4) + "****" + name.slice(-3) + "@" + domain;
+}
+async function copyText(text, okMsg) {
+  try { await navigator.clipboard.writeText(text); toast(okMsg || "Kopyalandı"); }
+  catch (e) { toast("Kopyalanamadı"); }
+}
+
+/* ---------- tema ---------- */
+const themeMedia = window.matchMedia("(prefers-color-scheme: dark)");
+function themeChoice() { return localStorage.getItem("deepchat_theme") || "system"; }
+function applyTheme() {
+  const choice = themeChoice();
+  const dark = choice === "dark" || (choice === "system" && themeMedia.matches);
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  const hl = $("#hljs-light"), hd = $("#hljs-dark");
+  if (hl && hd) { hl.disabled = dark; hd.disabled = !dark; }
+  $$(".theme-card").forEach(c => c.classList.toggle("is-selected", c.dataset.themeChoice === choice));
+}
+themeMedia.addEventListener("change", applyTheme);
+$$(".theme-card").forEach(card => card.addEventListener("click", () => {
+  localStorage.setItem("deepchat_theme", card.dataset.themeChoice);
+  applyTheme();
+}));
+
+/* ---------- görünüm geçişi ---------- */
+function showAuth(which) {
+  $("#chat-view").hidden = true;
+  $("#auth-view").hidden = false;
+  $("#signup-form").hidden = which !== "signup";
+  $("#login-form").hidden = which !== "login";
+  $("#setup-note").hidden = SUPABASE_READY;
+}
+function showChat() {
+  $("#auth-view").hidden = true;
+  $("#chat-view").hidden = false;
+  $("#preview-badge").hidden = !state.preview;
+  const email = state.user ? state.user.email : "onizleme@deepchat";
+  $("#profile-mail").textContent = state.preview ? "Önizleme kullanıcısı" : maskEmail(email);
+  $("#profile-avatar").textContent = (email || "D").charAt(0).toUpperCase();
+  renderChatList();
+  renderMessages();
+  $("#composer-input").focus();
+}
+
+/* ---------- kimlik (Supabase Auth) ---------- */
+function authMsg(el, text, kind) {
+  el.textContent = text || "";
+  el.className = "auth-msg" + (text ? " show " + (kind || "error") : "");
+}
+function trAuthError(err) {
+  const m = (err && err.message) || "";
+  if (/invalid login credentials/i.test(m)) return "E-posta veya şifre hatalı.";
+  if (/already registered|already exists/i.test(m)) return "Bu e-posta ile zaten bir hesap var, giriş yapmayı dene.";
+  if (/password should be/i.test(m)) return "Şifre en az 6 karakter olmalı.";
+  if (/invalid.*email/i.test(m)) return "Geçerli bir e-posta adresi yaz.";
+  if (/token.*expired|otp.*expired/i.test(m)) return "Kodun süresi dolmuş, yeni kod iste.";
+  if (/invalid.*token|otp/i.test(m)) return "Kod hatalı, maildeki kodu kontrol et.";
+  if (/rate limit|too many/i.test(m)) return "Çok deneme yapıldı, biraz bekleyip tekrar dene.";
+  if (/network|fetch/i.test(m)) return "Bağlantı sorunu oldu, interneti kontrol et.";
+  return "Bir şeyler ters gitti: " + m;
+}
+function validEmail(v) { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v); }
+
+let codeCountdown = null;
+async function sendCode() {
+  const email = $("#su-email").value.trim();
+  const password = $("#su-password").value;
+  const msg = $("#su-msg");
+  if (!validEmail(email)) return authMsg(msg, "Önce geçerli bir e-posta adresi yaz.");
+  if (!SUPABASE_READY) return authMsg(msg, "Kurulum bekleniyor: Supabase bağlı değil, kod gönderilemiyor. Önizleme modunda gezebilirsin.");
+  const btn = $("#send-code-btn");
+  btn.disabled = true;
+  try {
+    if (password) {
+      // Şifre yazılmışsa kayıt başlatılır, doğrulama kodu maille gider.
+      const { error } = await sb.auth.signUp({ email, password });
+      if (error) throw error;
+    } else {
+      const { error } = await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: true } });
+      if (error) throw error;
+    }
+    authMsg(msg, "Kod " + email + " adresine gönderildi. Gelen kutusu ve spam klasörüne bak.", "ok");
+    let left = 60;
+    btn.textContent = left + "s sonra tekrar";
+    clearInterval(codeCountdown);
+    codeCountdown = setInterval(() => {
+      left -= 1;
+      if (left <= 0) { clearInterval(codeCountdown); btn.disabled = false; btn.textContent = "Kodu gönder"; }
+      else btn.textContent = left + "s sonra tekrar";
+    }, 1000);
+    $("#su-code").focus();
+  } catch (err) {
+    btn.disabled = false;
+    authMsg(msg, trAuthError(err));
+  }
+}
+
+async function handleSignup(ev) {
+  ev.preventDefault();
+  const email = $("#su-email").value.trim();
+  const password = $("#su-password").value;
+  const password2 = $("#su-password2").value;
+  const code = $("#su-code").value.trim();
+  const msg = $("#su-msg");
+  if (!validEmail(email)) return authMsg(msg, "Geçerli bir e-posta adresi yaz.");
+  if (password.length < 6) return authMsg(msg, "Şifre en az 6 karakter olmalı.");
+  if (password !== password2) return authMsg(msg, "Şifreler birbiriyle uyuşmuyor.");
+  if (!SUPABASE_READY) return authMsg(msg, "Kurulum bekleniyor: Supabase bağlı değil, gerçek kayıt yapılamıyor. Önizleme modunda gezebilirsin.");
+  const btn = $("#su-submit"); btn.disabled = true;
+  try {
+    if (code) {
+      let res = await sb.auth.verifyOtp({ email, token: code, type: "signup" });
+      if (res.error) res = await sb.auth.verifyOtp({ email, token: code, type: "email" });
+      if (res.error) throw res.error;
+      // Kodla girildiyse şifreyi hesaba işle.
+      await sb.auth.updateUser({ password });
+      state.user = res.data.user;
+      state.preview = false;
+      toast("DeepChat hesabın oluşturuldu, hoş geldin!");
+      showChat();
+    } else {
+      const { data, error } = await sb.auth.signUp({ email, password });
+      if (error) throw error;
+      if (data.session) {
+        state.user = data.user; state.preview = false;
+        toast("DeepChat hesabın oluşturuldu, hoş geldin!");
+        showChat();
+      } else {
+        authMsg(msg, "Kayıt başlatıldı. Mailine gelen kodu Kod alanına yazıp tekrar Kayıt Ol'a bas.", "ok");
+        $("#su-code").focus();
+      }
+    }
+  } catch (err) {
+    authMsg(msg, trAuthError(err));
+  } finally { btn.disabled = false; }
+}
+
+async function handleLogin(ev) {
+  ev.preventDefault();
+  const email = $("#li-email").value.trim();
+  const password = $("#li-password").value;
+  const msg = $("#li-msg");
+  if (!validEmail(email)) return authMsg(msg, "Geçerli bir e-posta adresi yaz.");
+  if (!password) return authMsg(msg, "Şifreni yaz.");
+  if (!SUPABASE_READY) return authMsg(msg, "Kurulum bekleniyor: Supabase bağlı değil, gerçek giriş yapılamıyor. Önizleme modunda gezebilirsin.");
+  const btn = $("#li-submit"); btn.disabled = true;
+  try {
+    const { data, error } = await sb.auth.signInWithPassword({ email, password });
+    if (error) throw error;
+    state.user = data.user; state.preview = false;
+    showChat();
+  } catch (err) {
+    authMsg(msg, trAuthError(err));
+  } finally { btn.disabled = false; }
+}
+
+async function handleForgot(ev) {
+  ev.preventDefault();
+  const email = $("#li-email").value.trim();
+  const msg = $("#li-msg");
+  if (!validEmail(email)) return authMsg(msg, "Şifre sıfırlama için önce e-postanı yaz.");
+  if (!SUPABASE_READY) return authMsg(msg, "Kurulum bekleniyor: Supabase bağlı değil.");
+  try {
+    const { error } = await sb.auth.resetPasswordForEmail(email);
+    if (error) throw error;
+    authMsg(msg, "Şifre sıfırlama bağlantısı " + email + " adresine gönderildi.", "ok");
+  } catch (err) { authMsg(msg, trAuthError(err)); }
+}
+
+async function logout() {
+  if (sb && state.user) { try { await sb.auth.signOut(); } catch (e) { /* yoksay */ } }
+  state.user = null; state.preview = false; state.activeChatId = null;
+  showAuth("login");
+}
+
+/* ---------- sohbetler (localStorage) ---------- */
+const CHATS_KEY = "deepchat_chats_v1";
+function loadChats() {
+  try { state.chats = JSON.parse(localStorage.getItem(CHATS_KEY)) || []; }
+  catch (e) { state.chats = []; }
+}
+function saveChats() {
+  try { localStorage.setItem(CHATS_KEY, JSON.stringify(state.chats)); } catch (e) { /* kota dolu */ }
+}
+function activeChat() { return state.chats.find(c => c.id === state.activeChatId) || null; }
+function newChat() {
+  state.activeChatId = null;
+  $("#greeting-text").textContent = GREETINGS[Math.floor(Math.random() * GREETINGS.length)];
+  renderChatList(); renderMessages();
+  closeDrawer();
+  $("#composer-input").focus();
+}
+function ensureChat(firstText) {
+  let chat = activeChat();
+  if (!chat) {
+    chat = {
+      id: uid(),
+      title: firstText.replace(/\s+/g, " ").slice(0, 42) || "Yeni sohbet",
+      createdAt: Date.now(),
+      messages: []
+    };
+    state.chats.unshift(chat);
+    state.activeChatId = chat.id;
+  }
+  return chat;
+}
+function isToday(ts) {
+  const d = new Date(ts), n = new Date();
+  return d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate();
+}
+function renderChatList() {
+  const list = $("#chat-list");
+  const q = state.searchQuery.trim().toLocaleLowerCase("tr");
+  const visible = state.chats.filter(c => !q || c.title.toLocaleLowerCase("tr").includes(q));
+  if (!visible.length) {
+    list.innerHTML = '<div class="empty-history"><span class="ring"></span>' +
+      (q ? "Sonuç bulunamadı" : "Sohbet geçmişi yok") + "</div>";
+    return;
+  }
+  const groups = [["Bugün", visible.filter(c => isToday(c.createdAt))],
+                  ["Önceki", visible.filter(c => !isToday(c.createdAt))]];
+  list.innerHTML = groups.filter(g => g[1].length).map(([label, items]) =>
+    '<div class="chat-group-label">' + label + "</div>" +
+    items.map(c =>
+      '<div class="chat-item' + (c.id === state.activeChatId ? " is-active" : "") + '" data-chat="' + c.id + '">' +
+        '<span class="chat-item-title">' + esc(c.title) + "</span>" +
+        '<button class="chat-item-menu" data-del="' + c.id + '" aria-label="Sohbeti sil" title="Sil">' +
+          '<svg><use href="#i-trash"/></svg></button>' +
+      "</div>"
+    ).join("")
+  ).join("");
+  $$(".chat-item", list).forEach(el => el.addEventListener("click", ev => {
+    const del = ev.target.closest("[data-del]");
+    if (del) {
+      ev.stopPropagation();
+      state.chats = state.chats.filter(c => c.id !== del.dataset.del);
+      if (state.activeChatId === del.dataset.del) state.activeChatId = null;
+      saveChats(); renderChatList(); renderMessages();
+      toast("Sohbet silindi");
+      return;
+    }
+    state.activeChatId = el.dataset.chat;
+    renderChatList(); renderMessages(); closeDrawer();
+  }));
+}
+
+/* ---------- Markdown ---------- */
+function renderMarkdown(text) {
+  let html;
+  if (window.marked) {
+    const renderer = new window.marked.Renderer();
+    renderer.code = function (code, infostring) {
+      const lang = (infostring || "").trim().split(/\s+/)[0] || "kod";
+      let highlighted = esc(code);
+      if (window.hljs) {
+        try {
+          highlighted = window.hljs.getLanguage(lang)
+            ? window.hljs.highlight(code, { language: lang }).value
+            : window.hljs.highlightAuto(code).value;
+        } catch (e) { /* düz metin kalsın */ }
+      }
+      return '<div class="code-block"><div class="code-head"><span>' + esc(lang) + "</span>" +
+        '<button class="code-copy" data-copy-code><svg><use href="#i-copy"/></svg>Kopyala</button></div>' +
+        '<pre><code class="hljs language-' + esc(lang) + '">' + highlighted + "</code></pre></div>";
+    };
+    renderer.link = function (href, title, linkText) {
+      const safe = /^(https?:|mailto:)/i.test(href || "") ? href : "#";
+      return '<a href="' + esc(safe) + '" target="_blank" rel="noopener noreferrer">' +
+        linkText + "</a>";
+    };
+    html = window.marked.parse(text, { renderer, breaks: true, gfm: true });
+  } else {
+    // CDN yüklenemezse basit yedek: kaçış + kod blokları + kalın + satır sonu
+    html = esc(text)
+      .replace(/```(\w*)\n([\s\S]*?)```/g, (m, lang, code) =>
+        '<div class="code-block"><div class="code-head"><span>' + (lang || "kod") + "</span>" +
+        '<button class="code-copy" data-copy-code><svg><use href="#i-copy"/></svg>Kopyala</button></div>' +
+        "<pre><code>" + code + "</code></pre></div>")
+      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+      .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g,
+        '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
+      .replace(/\n/g, "<br>");
+  }
+  if (window.DOMPurify) {
+    html = window.DOMPurify.sanitize(html, { ADD_TAGS: ["button", "svg", "use"], ADD_ATTR: ["data-copy-code", "href", "class", "target", "rel"] });
+  }
+  // Önizleme etiketi: Markdown ham HTML'i kaçışladığı için yer tutucudan üretilir.
+  html = html.replace(/\[\[ONIZLEME_ETIKETI\]\]/g,
+    '<span class="preview-tag">Önizleme cevabı — gerçek yapay zekâ bağlı değil</span>');
+  return html;
+}
+function bindCodeCopy(root) {
+  $$("[data-copy-code]", root).forEach(btn => btn.addEventListener("click", () => {
+    const code = btn.closest(".code-block").querySelector("code").innerText;
+    copyText(code, "Kod kopyalandı");
+  }));
+}
+
+/* ---------- mesaj çizimi ---------- */
+function actionBtn(action, icon, label, extra) {
+  return '<button class="icon-btn' + (extra || "") + '" data-action="' + action +
+    '" aria-label="' + label + '" title="' + label + '"><svg><use href="#' + icon + '"/></svg></button>';
+}
+function messageHtml(msg, idx, isLastAssistant) {
+  if (msg.role === "user") {
+    return '<div class="msg-user" data-idx="' + idx + '">' +
+      '<div class="msg-user-bubble">' + esc(msg.content) +
+        (msg.attach ? '<div class="msg-attach">Ek: ' + esc(msg.attach) + "</div>" : "") +
+      "</div>" +
+      '<div class="msg-actions">' +
+        actionBtn("copy", "i-copy", "Kopyala") +
+        actionBtn("edit", "i-edit", "Düzenle") +
+      "</div></div>";
+  }
+  const body = msg.content
+    ? renderMarkdown(msg.content)
+    : '<span class="typing-dots"><span></span><span></span><span></span></span>' +
+      (state.waitingLabel
+        ? '<span class="waiting-label">' + esc(state.waitingLabel) + "</span>"
+        : "");
+  return '<div class="msg-assistant" data-idx="' + idx + '">' +
+    '<div class="msg-body">' + body + "</div>" +
+    (msg.content ? '<div class="msg-actions">' +
+      actionBtn("copy", "i-copy", "Kopyala") +
+      (isLastAssistant ? actionBtn("regen", "i-refresh", "Yeniden üret") : "") +
+      actionBtn("like", "i-like", "Beğen", msg.vote === "like" ? " is-on" : "") +
+      actionBtn("dislike", "i-dislike", "Beğenme", msg.vote === "dislike" ? " is-on" : "") +
+      actionBtn("speak", "i-sound", "Sesli oku") +
+      actionBtn("share", "i-share", "Paylaş") +
+    "</div>" : "") +
+  "</div>";
+}
+function renderMessages() {
+  const chat = activeChat();
+  const box = $("#messages");
+  const has = Boolean(chat && chat.messages.length);
+  $("#empty-state").hidden = has;
+  $("#ai-note").hidden = !has;
+  $("#share-top-btn").hidden = !has;
+  $("#chat-view").classList.toggle("has-messages", has);
+  $("#chat-title-top").textContent = has ? chat.title : "";
+  if (!has) { box.innerHTML = ""; return; }
+  const lastAssistant = chat.messages.map(m => m.role).lastIndexOf("assistant");
+  box.innerHTML = chat.messages.map((m, i) => messageHtml(m, i, i === lastAssistant)).join("");
+  bindCodeCopy(box);
+  bindMessageActions(box);
+  scrollToBottom();
+}
+function scrollToBottom() {
+  const area = $("#scroll-area");
+  area.scrollTop = area.scrollHeight;
+}
+function updateStreamingBubble(text) {
+  const chat = activeChat();
+  if (!chat) return;
+  const idx = chat.messages.length - 1;
+  const el = $('.msg-assistant[data-idx="' + idx + '"] .msg-body');
+  if (el) { el.innerHTML = renderMarkdown(text); bindCodeCopy(el); }
+  scrollToBottom();
+}
+
+function speak(text) {
+  if (!("speechSynthesis" in window)) return toast("Bu cihazda sesli okuma yok");
+  if (speechSynthesis.speaking) { speechSynthesis.cancel(); return; }
+  const clean = text.replace(/```[\s\S]*?```/g, " kod bloğu. ")
+    .replace(/[#>*_`\-]/g, " ").replace(/\s+/g, " ").trim();
+  const u = new SpeechSynthesisUtterance(clean);
+  u.lang = "tr-TR";
+  const tr = speechSynthesis.getVoices().find(v => v.lang && v.lang.startsWith("tr"));
+  if (tr) u.voice = tr;
+  speechSynthesis.speak(u);
+}
+
+function bindMessageActions(box) {
+  $$("[data-action]", box).forEach(btn => btn.addEventListener("click", async () => {
+    const chat = activeChat(); if (!chat) return;
+    const idx = Number(btn.closest("[data-idx]").dataset.idx);
+    const msg = chat.messages[idx]; if (!msg) return;
+    const action = btn.dataset.action;
+    if (action === "copy") copyText(msg.content);
+    else if (action === "edit") {
+      chat.messages = chat.messages.slice(0, idx);
+      saveChats(); renderMessages();
+      const input = $("#composer-input");
+      input.value = msg.content; autoGrow(); updateSendBtn(); input.focus();
+    } else if (action === "regen") {
+      if (state.streaming) return;
+      chat.messages = chat.messages.slice(0, idx);
+      saveChats(); renderMessages();
+      runAssistant(chat);
+    } else if (action === "like" || action === "dislike") {
+      msg.vote = msg.vote === action ? null : action;
+      saveChats(); renderMessages();
+    } else if (action === "speak") speak(msg.content);
+    else if (action === "share") {
+      if (navigator.share) { try { await navigator.share({ title: "DeepChat", text: msg.content }); } catch (e) { /* vazgeçildi */ } }
+      else copyText(msg.content, "Paylaşmak için kopyalandı");
+    }
+  }));
+}
+
+/* ---------- cevap üretimi ---------- */
+function previewAnswer(userText) {
+  const t = userText.toLocaleLowerCase("tr");
+  let body;
+  if (/kod|python|fonksiyon|program|javascript/.test(t)) {
+    body = "İşte küçük bir örnek:\n\n```python\ndef faktoriyel(n):\n    sonuc = 1\n    for i in range(2, n + 1):\n        sonuc *= i\n    return sonuc\n\nprint(faktoriyel(5))  # 120\n```\n\nFonksiyon, 2'den `n`'ye kadar tüm sayıları çarparak faktöriyeli hesaplar.";
+  } else if (/merhaba|selam|kimsin|tanıt/.test(t)) {
+    body = "Merhaba! Ben DeepChat, size yardımcı olmak için buradayım; sorularınızı yanıtlayabilir, bilgi verebilir ve sohbet edebilirim.";
+  } else {
+    body = "Sorunu aldım: **" + userText.slice(0, 120) + "**\n\nGerçek yapay zekâ bağlandığında cevabım burada akış hâlinde belirecek. Şimdilik arayüzü gezebilir, Derin Düşünme ve Akıllı Arama düğmelerini, temayı ve ayarları deneyebilirsin.";
+  }
+  return "[[ONIZLEME_ETIKETI]]\n\n" + body;
+}
+
+async function streamPreview(chat, assistantMsg, userText) {
+  const full = previewAnswer(userText);
+  const words = full.split(/(?<=\s)/);
+  let shown = "";
+  for (const w of words) {
+    if (!state.streaming) break;
+    shown += w;
+    assistantMsg.content = shown;
+    updateStreamingBubble(shown);
+    await new Promise(r => setTimeout(r, 24));
+  }
+  assistantMsg.content = full;
+}
+
+async function runAssistant(chat) {
+  const lastUser = [...chat.messages].reverse().find(m => m.role === "user");
+  const assistantMsg = { role: "assistant", content: "" };
+  chat.messages.push(assistantMsg);
+  state.waitingLabel = state.smartSearch && state.deepThink
+    ? "Web'de aranıyor ve düşünülüyor…"
+    : state.smartSearch
+      ? "Web'de aranıyor…"
+      : state.deepThink
+        ? "Düşünüyor…"
+        : "";
+  saveChats(); renderMessages();
+  state.streaming = true;
+  updateSendBtn();
+  const payload = {
+    messages: chat.messages.slice(0, -1).map(m => ({ role: m.role, content: m.content })),
+    deepThink: state.deepThink,
+    smartSearch: state.smartSearch
+  };
+  try {
+    state.abort = new AbortController();
+    const res = await fetch("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      signal: state.abort.signal
+    });
+    if (res.status === 404 || res.status === 405 || res.status === 501) throw Object.assign(new Error("no-api"), { code: "no-api" });
+    if (!res.ok) {
+      let data = null;
+      try { data = await res.json(); } catch (e) { /* json değil */ }
+      throw Object.assign(new Error((data && data.error) || "Sunucu hatası"), { code: data && data.code });
+    }
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "", text = "";
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split("\n");
+      buffer = lines.pop();
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith("data:")) continue;
+        const data = trimmed.slice(5).trim();
+        if (data === "[DONE]") continue;
+        try {
+          const json = JSON.parse(data);
+          const delta = json.choices && json.choices[0] && json.choices[0].delta;
+          if (delta && delta.content) {
+            text += delta.content;
+            assistantMsg.content = text;
+            updateStreamingBubble(text);
+          }
+        } catch (e) { /* yarım satır */ }
+      }
+    }
+    if (!text) throw Object.assign(new Error("Boş cevap geldi"), { code: "empty" });
+    assistantMsg.content = text;
+  } catch (err) {
+    if (err.name === "AbortError") {
+      assistantMsg.content = assistantMsg.content || "Cevap durduruldu.";
+    } else if (err.code === "no-api" || err instanceof TypeError) {
+      // Yerel önizleme: /api/chat yok. Açıkça etiketli örnek cevap.
+      await streamPreview(chat, assistantMsg, lastUser ? lastUser.content : "");
+    } else {
+      assistantMsg.content = "Üzgünüm, cevap üretilemedi. " + err.message;
+    }
+  } finally {
+    state.streaming = false;
+    state.waitingLabel = "";
+    state.abort = null;
+    saveChats();
+    renderMessages();
+    updateSendBtn();
+  }
+}
+
+function sendMessage() {
+  const input = $("#composer-input");
+  const text = input.value.trim();
+  if (!text || state.streaming) return;
+  const chat = ensureChat(text);
+  chat.messages.push({ role: "user", content: text, attach: state.attachName || undefined });
+  input.value = "";
+  state.attachName = null;
+  $("#attach-chip").hidden = true;
+  $("#attach-input").value = "";
+  autoGrow(); updateSendBtn();
+  saveChats(); renderChatList(); renderMessages();
+  runAssistant(chat);
+}
+
+/* ---------- mesaj kutusu ---------- */
+function autoGrow() {
+  const input = $("#composer-input");
+  input.style.height = "auto";
+  input.style.height = Math.min(input.scrollHeight, 180) + "px";
+}
+function updateSendBtn() {
+  const btn = $("#send-btn");
+  if (state.streaming) {
+    btn.disabled = false;
+    btn.innerHTML = '<svg><use href="#i-stop"/></svg>';
+    btn.setAttribute("aria-label", "Durdur");
+  } else {
+    btn.disabled = !$("#composer-input").value.trim();
+    btn.innerHTML = '<svg><use href="#i-up"/></svg>';
+    btn.setAttribute("aria-label", "Gönder");
+  }
+}
+
+/* ---------- yan liste / çekmece ---------- */
+function closeDrawer() {
+  $("#chat-view").classList.remove("sidebar-open");
+  $("#drawer-overlay").hidden = true;
+}
+function openDrawer() {
+  $("#chat-view").classList.add("sidebar-open");
+  $("#drawer-overlay").hidden = false;
+}
+
+/* ---------- ayarlar ---------- */
+function openSettings() {
+  const email = state.user ? state.user.email : null;
+  const name = state.preview ? "Önizleme kullanıcısı"
+    : (state.user && state.user.user_metadata && state.user.user_metadata.name) || "DeepChat kullanıcısı";
+  $("#settings-name").textContent = name;
+  $("#settings-name-2").textContent = name;
+  $("#settings-mail").textContent = email ? maskEmail(email) : "Önizleme modu — hesap bağlı değil";
+  $("#settings-mail-2").textContent = email ? maskEmail(email) : "—";
+  $("#settings-avatar").textContent = (email || "D").charAt(0).toUpperCase();
+  $("#lang-select").value = localStorage.getItem("deepchat_lang") || "system";
+  applyTheme();
+  $("#settings-overlay").hidden = false;
+}
+function closeSettings() { $("#settings-overlay").hidden = true; }
+
+/* ---------- yasal metinler ---------- */
+const LEGAL = {
+  terms: {
+    title: "Kullanım Koşulları",
+    body: "<p><strong>DeepChat</strong> bir yapay zekâ sohbet hizmetidir. Cevaplar yapay zekâ tarafından oluşturulur; hatalı veya eksik olabilir, sadece referans amaçlıdır. Önemli kararlarda cevabı bağımsız kaynaktan doğrulayın.</p>" +
+      "<p>Hesabınızın ve şifrenizin güvenliğinden siz sorumlusunuz. Hizmeti yasa dışı, zararlı veya başkalarının haklarını ihlal eden amaçlarla kullanamazsınız.</p>" +
+      "<p>18 yaşından küçükseniz hizmeti velinizin izniyle kullanmalısınız. Bu metin v1 için hazırlanmış kısa bir taslaktır; yayın öncesi gözden geçirilmelidir.</p>"
+  },
+  privacy: {
+    title: "Gizlilik Politikası",
+    body: "<p>DeepChat; hesabınız için e-posta adresinizi, sohbetleriniz için yazdığınız mesajları işler. Mesajlar cevabın üretilmesi için yapay zekâ sağlayıcısına gönderilir.</p>" +
+      "<p>Sohbet geçmişi bu sürümde tarayıcınızda (localStorage) saklanır; Ayarlar &gt; Veri bölümünden silebilir veya dışa aktarabilirsiniz.</p>" +
+      "<p>Bu metin v1 için hazırlanmış kısa bir taslaktır; yayın öncesi gözden geçirilmelidir.</p>"
+  },
+  help: {
+    title: "Yardım ve geri bildirim",
+    body: "<p>DeepChat v1: kayıt ol, sor sorunu yaz, cevabı akış hâlinde al. <strong>Derin Düşünme</strong> karmaşık problemlerde daha uzun düşünür; <strong>Akıllı Arama</strong> güncel bilgi gerektiğinde web'de arar ve kaynakları cevabın sonunda listeler.</p>" +
+      "<p>Geri bildirim için site sahibine ulaşın. Önizleme modunda gerçek kayıt ve yapay zekâ cevabı çalışmaz; kurulum tamamlanınca ikisi de aktifleşir.</p>"
+  }
+};
+function openLegal(key) {
+  const item = LEGAL[key]; if (!item) return;
+  $("#legal-title").textContent = item.title;
+  $("#legal-body").innerHTML = item.body;
+  $("#legal-overlay").hidden = false;
+}
+
+/* ---------- olay bağlama ---------- */
+function bindEvents() {
+  // auth geçişler
+  $("#goto-login").addEventListener("click", () => showAuth("login"));
+  $("#goto-signup").addEventListener("click", ev => { ev.preventDefault(); showAuth("signup"); });
+  $("#signup-form").addEventListener("submit", handleSignup);
+  $("#login-form").addEventListener("submit", handleLogin);
+  $("#send-code-btn").addEventListener("click", sendCode);
+  $("#forgot-link").addEventListener("click", handleForgot);
+  $("#preview-enter").addEventListener("click", () => {
+    state.preview = true; state.user = null;
+    showChat();
+    toast("Önizleme modundasın — gerçek kayıt ve yapay zekâ bağlı değil");
+  });
+  $$("[data-eye]").forEach(btn => btn.addEventListener("click", () => {
+    const input = document.getElementById(btn.dataset.eye);
+    const show = input.type === "password";
+    input.type = show ? "text" : "password";
+    btn.innerHTML = '<svg><use href="#' + (show ? "i-eye-off" : "i-eye") + '"/></svg>';
+  }));
+  $$("[data-legal]").forEach(el => el.addEventListener("click", ev => {
+    ev.preventDefault(); openLegal(el.dataset.legal);
+  }));
+  $("#contact-link").addEventListener("click", ev => { ev.preventDefault(); openLegal("help"); });
+  $("#legal-close").addEventListener("click", () => { $("#legal-overlay").hidden = true; });
+  $("#legal-overlay").addEventListener("click", ev => {
+    if (ev.target === ev.currentTarget) ev.currentTarget.hidden = true;
+  });
+
+  // sohbet
+  $("#new-chat-btn").addEventListener("click", newChat);
+  $("#new-chat-btn-2").addEventListener("click", newChat);
+  $("#collapse-btn").addEventListener("click", () => {
+    if (window.innerWidth <= 760) closeDrawer();
+    else {
+      $("#chat-view").classList.add("sidebar-collapsed");
+      $("#collapsed-tools").hidden = false;
+    }
+  });
+  $("#expand-btn").addEventListener("click", () => {
+    $("#chat-view").classList.remove("sidebar-collapsed");
+    $("#collapsed-tools").hidden = true;
+  });
+  $("#hamburger-btn").addEventListener("click", openDrawer);
+  $("#drawer-overlay").addEventListener("click", closeDrawer);
+  $("#search-btn").addEventListener("click", () => {
+    const row = $("#search-row");
+    row.hidden = !row.hidden;
+    if (!row.hidden) $("#search-input").focus();
+    else { state.searchQuery = ""; $("#search-input").value = ""; renderChatList(); }
+  });
+  $("#search-input").addEventListener("input", ev => {
+    state.searchQuery = ev.target.value;
+    renderChatList();
+  });
+  $("#share-top-btn").addEventListener("click", async () => {
+    const chat = activeChat(); if (!chat) return;
+    const text = chat.messages.map(m => (m.role === "user" ? "Ben: " : "DeepChat: ") + m.content).join("\n\n");
+    if (navigator.share) { try { await navigator.share({ title: chat.title, text }); } catch (e) { /* vazgeçildi */ } }
+    else copyText(text, "Sohbet paylaşmak için kopyalandı");
+  });
+
+  // profil menüsü
+  $("#profile-btn").addEventListener("click", ev => {
+    ev.stopPropagation();
+    $("#profile-menu").hidden = !$("#profile-menu").hidden;
+  });
+  document.addEventListener("click", ev => {
+    if (!ev.target.closest(".profile-row")) $("#profile-menu").hidden = true;
+  });
+  $$("#profile-menu button").forEach(btn => btn.addEventListener("click", () => {
+    $("#profile-menu").hidden = true;
+    const action = btn.dataset.menu;
+    if (action === "settings") openSettings();
+    else if (action === "help") openLegal("help");
+    else if (action === "logout") logout();
+  }));
+
+  // mesaj kutusu
+  const input = $("#composer-input");
+  input.addEventListener("input", () => { autoGrow(); updateSendBtn(); });
+  input.addEventListener("keydown", ev => {
+    if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); sendMessage(); }
+  });
+  $("#send-btn").addEventListener("click", () => {
+    if (state.streaming) {
+      if (state.abort) state.abort.abort();
+      state.streaming = false;
+    } else sendMessage();
+  });
+  const deepBtn = $("#deepthink-toggle"), searchBtn = $("#search-toggle");
+  deepBtn.addEventListener("click", () => {
+    state.deepThink = !state.deepThink;
+    deepBtn.classList.toggle("is-on", state.deepThink);
+    deepBtn.setAttribute("aria-pressed", String(state.deepThink));
+  });
+  searchBtn.addEventListener("click", () => {
+    state.smartSearch = !state.smartSearch;
+    searchBtn.classList.toggle("is-on", state.smartSearch);
+    searchBtn.setAttribute("aria-pressed", String(state.smartSearch));
+  });
+  $("#attach-btn").addEventListener("click", () => $("#attach-input").click());
+  $("#attach-input").addEventListener("change", ev => {
+    const file = ev.target.files[0];
+    if (!file) return;
+    state.attachName = file.name;
+    $("#attach-name").textContent = file.name;
+    $("#attach-chip").hidden = false;
+    toast("Dosya eklendi: " + file.name + " (v1'de sadece adı gösterilir)");
+  });
+  $("#attach-remove").addEventListener("click", () => {
+    state.attachName = null;
+    $("#attach-chip").hidden = true;
+    $("#attach-input").value = "";
+  });
+
+  // ayarlar
+  $("#settings-close").addEventListener("click", closeSettings);
+  $("#settings-overlay").addEventListener("click", ev => {
+    if (ev.target === ev.currentTarget) closeSettings();
+  });
+  $$(".settings-tab").forEach(tab => tab.addEventListener("click", () => {
+    $$(".settings-tab").forEach(t => t.classList.toggle("is-active", t === tab));
+    $$(".settings-pane").forEach(p => { p.hidden = p.dataset.pane !== tab.dataset.tab; });
+  }));
+  $("#lang-select").addEventListener("change", ev => {
+    localStorage.setItem("deepchat_lang", ev.target.value);
+    toast("Dil tercihi kaydedildi (arayüz Türkçe)");
+  });
+  $("#change-password-btn").addEventListener("click", async () => {
+    const msg = $("#profile-msg");
+    if (!sb || !state.user) { msg.textContent = "Önizleme modunda şifre değiştirilemez; Supabase bağlanınca aktifleşir."; return; }
+    const password = prompt("Yeni şifreni yaz (en az 6 karakter):");
+    if (!password) return;
+    if (password.length < 6) { msg.textContent = "Şifre en az 6 karakter olmalı."; return; }
+    const { error } = await sb.auth.updateUser({ password });
+    msg.textContent = error ? trAuthError(error) : "Şifren değiştirildi.";
+  });
+  $("#delete-all-btn").addEventListener("click", () => {
+    if (!state.chats.length) { $("#data-msg").textContent = "Silinecek sohbet yok."; return; }
+    if (!confirm("Tüm sohbetler silinsin mi? Bu işlem geri alınamaz.")) return;
+    state.chats = []; state.activeChatId = null;
+    saveChats(); renderChatList(); renderMessages();
+    $("#data-msg").textContent = "Tüm sohbetler silindi.";
+  });
+  $("#export-btn").addEventListener("click", () => {
+    const blob = new Blob([JSON.stringify(state.chats, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "deepchat-sohbetler.json";
+    a.click();
+    URL.revokeObjectURL(a.href);
+    $("#data-msg").textContent = "Sohbet geçmişi JSON olarak indirildi.";
+  });
+  document.addEventListener("keydown", ev => {
+    if (ev.key === "Escape") {
+      closeSettings(); closeDrawer();
+      $("#legal-overlay").hidden = true;
+      $("#profile-menu").hidden = true;
+    }
+  });
+}
+
+/* ---------- örnek veri (ekran görüntüsü / tanıtım) ---------- */
+function seedDemoChat() {
+  const chat = {
+    id: uid(), title: "Python faktöriyel fonksiyonu", createdAt: Date.now(),
+    messages: [
+      { role: "user", content: "Python'da faktöriyel hesaplayan bir fonksiyon yazar mısın?" },
+      { role: "assistant", content: previewAnswer("python kod fonksiyon") }
+    ]
+  };
+  state.chats = [chat];
+  state.activeChatId = chat.id;
+}
+
+/* ---------- başlangıç ---------- */
+async function init() {
+  applyTheme();
+  loadChats();
+  bindEvents();
+  $("#greeting-text").textContent = GREETINGS[Math.floor(Math.random() * GREETINGS.length)];
+
+  const params = new URLSearchParams(location.search);
+  if (params.get("tema") === "koyu") {
+    localStorage.setItem("deepchat_theme", "dark"); applyTheme();
+  } else if (params.get("tema") === "acik") {
+    localStorage.setItem("deepchat_theme", "light"); applyTheme();
+  }
+  const screen = params.get("ekran");
+  if (screen === "kayit" || screen === "giris") { showAuth(screen === "kayit" ? "signup" : "login"); return; }
+  if (screen === "sohbet" || screen === "ayarlar" || params.get("onizleme") === "1") {
+    state.preview = true;
+    if (params.get("ornek") === "1") seedDemoChat();
+    showChat();
+    if (screen === "ayarlar") openSettings();
+    if (params.get("cekmece") === "1") openDrawer();
+    return;
+  }
+
+  if (sb) {
+    const { data } = await sb.auth.getSession();
+    if (data.session) { state.user = data.session.user; showChat(); return; }
+    sb.auth.onAuthStateChange((event, session) => {
+      if (session && !state.user) { state.user = session.user; state.preview = false; showChat(); }
+      if (!session && event === "SIGNED_OUT") { state.user = null; }
+    });
+  }
+  showAuth("signup");
+}
+document.addEventListener("DOMContentLoaded", init);
