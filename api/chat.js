@@ -21,6 +21,7 @@ const SYSTEM_PROMPT = [
   "Kullanıcı başka dilde yazmadıkça her zaman Türkçe cevap ver.",
   "Cevapların net, doğru ve ölçülü olsun; gereksiz uzatma.",
   "Kod istenirse Markdown kod bloğu kullan ve kısaca açıkla.",
+  "Matematikte LaTeX kullanabilirsin: satır içi $...$, ayrı satırda $$...$$.",
   "Bilmediğin şeyi uydurma; emin değilsen bunu açıkça söyle."
 ].join(" ");
 
