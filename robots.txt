@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://deepchat-steel.vercel.app/sitemap.xml
+Sitemap: https://deepchat.devs.surf/sitemap.xml
