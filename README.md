@@ -12,7 +12,8 @@ ve kaynakları cevabın sonunda bağlantı olarak listeler.
 |---|---|
 | `index.html` | Kayıt ol / Giriş yap / Sohbet / Ayarlar ekranları |
 | `styles.css` | Açık + koyu tema, mobil düzen |
-| `app.js` | Kimlik, sohbetler (localStorage), Markdown/kod bloğu, streaming |
+| `app.js` | Kimlik, sohbet senkronu (Supabase + localStorage önbellek), Markdown/kod bloğu, streaming |
+| `supabase-chats.sql` | Sohbet senkronu tablosu + RLS politikaları (bir kez çalıştırılır) |
 | `config.js` | Supabase URL + anon key (doldurulacak) |
 | `api/chat.js` | Groq streaming proxy (anahtar sadece sunucuda) |
 
@@ -26,6 +27,12 @@ ve kaynakları cevabın sonunda bağlantı olarak listeler.
 3. **Project Settings > API** bölümünden **Project URL** ve **anon public** key'i al.
 4. `config.js` içindeki `SUPABASE_URL` ve `SUPABASE_ANON_KEY` alanlarını doldur.
    (anon key herkese açık anahtardır; frontend'de durması normaldir.)
+5. **Sohbet senkronu:** `supabase-chats.sql` dosyasının içeriğini Supabase
+   panelinde **SQL Editor**'a yapıştırıp bir kez çalıştır. `public.chats`
+   tablosu ve "yalnızca kendi sohbetlerin" (RLS) politikaları oluşur; giriş
+   yapmış kullanıcının sohbetleri bu tabloda saklanır, hangi cihazdan
+   girilirse aynı sohbetler gelir. SQL çalıştırılmazsa site çalışmaya devam
+   eder ama sohbetler yalnızca o cihazda (localStorage) kalır.
 
 `config.js` boşken site **Önizleme modu** ile açılır: gerçek kayıt/giriş çalışmaz,
 arayüz gezilebilir ve cevaplar açıkça "Önizleme cevabı" etiketiyle üretilir.
@@ -64,6 +71,7 @@ Ekran parametreleri: `?ekran=kayit|giris|sohbet|ayarlar`, `?tema=koyu|acik`,
 ## Hazır olanlar
 - Kayıt ol (e-posta + şifre + kod alanı, `verifyOtp`) / Giriş yap / şifremi unuttum
 - Oturum kalıcılığı, profil menüsünden çıkış
+- Hesap senkronu: sohbetler Supabase'de, cihazlar arası aynı geçmiş
 - Sohbet ekranı: yan liste (Bugün/Önceki, arama, silme), değişken selamlama,
   Derin Düşünme + Akıllı Arama düğmeleri, ataç adı, streaming cevap
 - Akıllı Arama: gerçek web araması (Groq `browser_search`), kaynak bağlantıları
@@ -79,7 +87,9 @@ Ekran parametreleri: `?ekran=kayit|giris|sohbet|ayarlar`, `?tema=koyu|acik`,
 - **Supabase**: `config.js` doldurulmadan gerçek kayıt/giriş yok (Önizleme modu).
 - **Groq**: `GROQ_API_KEY` tanımlanmadan gerçek cevap yok (etiketli önizleme cevabı).
 - **Ataç**: v1'de sadece dosya adı gösterilir, dosya içeriği modele gönderilmez.
-- **Sohbet geçmişi**: tarayıcı localStorage'ında; hesaba bağlı senkron yok.
+- **Sohbet geçmişi**: giriş yapmış kullanıcıda Supabase'de senkronlanır
+  (`supabase-chats.sql` bir kez çalıştırılmalı); localStorage kullanıcı bazlı
+  önbellektir, çevrimdışı/hata durumunda yerel kopya kullanılır.
 - **Yasal metinler**: Kullanım Koşulları / Gizlilik Politikası kısa taslak;
   yayın öncesi gözden geçirilmeli.
 - Sesli giriş (mikrofon) yok; sesli okuma var.

@@ -2,8 +2,8 @@
 /* DeepChat v1 — vanilla JS tek sayfa uygulaması */
 const $ = (s, r) => (r || document).querySelector(s);
 const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
-const CFG = window.DEEPCHAT_CONFIG || {};
-const SUPABASE_READY = Boolean(CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY && window.supabase);
+const CFG = (typeof window !== "undefined" && window.DEEPCHAT_CONFIG) || {};
+const SUPABASE_READY = Boolean(CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY && typeof window !== "undefined" && window.supabase);
 const sb = SUPABASE_READY ? window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY) : null;
 
 const state = {
@@ -35,7 +35,15 @@ function toast(msg) {
 function esc(s) {
   return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
-function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+function uid() {
+  // Sohbet kimlikleri Supabase'de uuid; yeni sohbetler uuid alır.
+  if (typeof crypto !== "undefined" && crypto.randomUUID) return crypto.randomUUID();
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, c => {
+    const r = Math.random() * 16 | 0;
+    return (c === "x" ? r : (r & 0x3 | 0x8)).toString(16);
+  });
+}
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function maskEmail(email) {
   if (!email || !email.includes("@")) return email || "DeepChat";
   const [name, domain] = email.split("@");
@@ -48,7 +56,7 @@ async function copyText(text, okMsg) {
 }
 
 /* ---------- tema ---------- */
-const themeMedia = window.matchMedia("(prefers-color-scheme: dark)");
+const themeMedia = typeof window !== "undefined" && window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : { matches: false, addEventListener() {} };
 function themeChoice() { return localStorage.getItem("deepchat_theme") || "system"; }
 function applyTheme() {
   const choice = themeChoice();
@@ -59,7 +67,7 @@ function applyTheme() {
   $$(".theme-card").forEach(c => c.classList.toggle("is-selected", c.dataset.themeChoice === choice));
 }
 themeMedia.addEventListener("change", applyTheme);
-$$(".theme-card").forEach(card => card.addEventListener("click", () => {
+if (typeof document !== "undefined") $$(".theme-card").forEach(card => card.addEventListener("click", () => {
   localStorage.setItem("deepchat_theme", card.dataset.themeChoice);
   applyTheme();
 }));
@@ -82,6 +90,16 @@ function showChat() {
   renderChatList();
   renderMessages();
   $("#composer-input").focus();
+}
+
+// Giriş sonrası: bu kullanıcının yerel önbelleğini göster, sonra sunucuyla eşitle.
+function enterChat(user) {
+  state.user = user;
+  state.preview = false;
+  state.activeChatId = null;
+  loadChats();
+  showChat();
+  syncFromServer();
 }
 
 /* ---------- kimlik (Supabase Auth) ---------- */
@@ -156,17 +174,14 @@ async function handleSignup(ev) {
       if (res.error) throw res.error;
       // Kodla girildiyse şifreyi hesaba işle.
       await sb.auth.updateUser({ password });
-      state.user = res.data.user;
-      state.preview = false;
       toast("DeepChat hesabın oluşturuldu, hoş geldin!");
-      showChat();
+      enterChat(res.data.user);
     } else {
       const { data, error } = await sb.auth.signUp({ email, password });
       if (error) throw error;
       if (data.session) {
-        state.user = data.user; state.preview = false;
         toast("DeepChat hesabın oluşturuldu, hoş geldin!");
-        showChat();
+        enterChat(data.user);
       } else {
         authMsg(msg, "Kayıt başlatıldı. Mailine gelen kodu Kod alanına yazıp tekrar Kayıt Ol'a bas.", "ok");
         $("#su-code").focus();
@@ -189,8 +204,7 @@ async function handleLogin(ev) {
   try {
     const { data, error } = await sb.auth.signInWithPassword({ email, password });
     if (error) throw error;
-    state.user = data.user; state.preview = false;
-    showChat();
+    enterChat(data.user);
   } catch (err) {
     authMsg(msg, trAuthError(err));
   } finally { btn.disabled = false; }
@@ -210,19 +224,170 @@ async function handleForgot(ev) {
 }
 
 async function logout() {
+  // Bekleyen senkronu gönder; başarılıysa bu kullanıcının yerel önbelleğini
+  // temizle ki aynı cihazda başka hesap önceki sohbetleri görmesin.
+  const userId = state.user && state.user.id;
+  const flushed = await flushSync();
   if (sb && state.user) { try { await sb.auth.signOut(); } catch (e) { /* yoksay */ } }
+  if (flushed && userId) { try { localStorage.removeItem(chatsKey(userId)); } catch (e) { /* yoksay */ } }
   state.user = null; state.preview = false; state.activeChatId = null;
+  state.chats = []; syncedIds = new Set();
   showAuth("login");
 }
 
-/* ---------- sohbetler (localStorage) ---------- */
-const CHATS_KEY = "deepchat_chats_v1";
+/* ---------- sohbetler (Supabase senkronu + localStorage önbellek) ---------- */
+// Giriş yapmış kullanıcıda sohbetler Supabase public.chats tablosunda saklanır;
+// localStorage kullanıcı bazlı önbellektir (çevrimdışı/hata durumunda yerel
+// kopya kullanılır, kullanıcı kilitlenmez). Önizleme modunda eski davranış:
+// yalnızca localStorage. Tablo kurulumu: supabase-chats.sql
+const CHATS_KEY = "deepchat_chats_v1"; // önizleme + senkron öncesi eski kayıtlar
+function chatsKey(userId) { return userId ? CHATS_KEY + "_" + userId : CHATS_KEY; }
+let syncedIds = new Set();   // sunucuda var olduğunu bildiğimiz sohbet kimlikleri
+let syncTimer = null;
+let syncWarned = false;
+
+function readLocalChats(key) {
+  try {
+    const list = JSON.parse(localStorage.getItem(key));
+    return Array.isArray(list) ? list : [];
+  } catch (e) { return []; }
+}
 function loadChats() {
-  try { state.chats = JSON.parse(localStorage.getItem(CHATS_KEY)) || []; }
-  catch (e) { state.chats = []; }
+  if (state.user && !state.preview) {
+    state.chats = readLocalChats(chatsKey(state.user.id));
+    if (!state.chats.length) {
+      // Senkron öncesi (hesapsız) kayıtlar ilk girişte bu hesaba taşınır;
+      // taşındıktan sonra eski anahtar silinir ki başka hesap görmesin.
+      const legacy = readLocalChats(CHATS_KEY);
+      if (legacy.length) {
+        state.chats = legacy;
+        try { localStorage.removeItem(CHATS_KEY); } catch (e) { /* yoksay */ }
+      }
+    }
+  } else {
+    state.chats = readLocalChats(CHATS_KEY);
+  }
+  normalizeChatIds();
+}
+// Eski (uuid olmayan) kimliklere uuid ver; aktif sohbet işaretini koru.
+function normalizeChatIds() {
+  for (const chat of state.chats) {
+    if (!UUID_RE.test(chat.id || "")) {
+      const oldId = chat.id;
+      chat.id = uid();
+      if (state.activeChatId === oldId) state.activeChatId = chat.id;
+    }
+    if (!chat.createdAt) chat.createdAt = Date.now();
+    if (!chat.updatedAt) chat.updatedAt = chat.createdAt;
+    if (!Array.isArray(chat.messages)) chat.messages = [];
+  }
 }
 function saveChats() {
-  try { localStorage.setItem(CHATS_KEY, JSON.stringify(state.chats)); } catch (e) { /* kota dolu */ }
+  const active = activeChat();
+  if (active) active.updatedAt = Date.now();
+  const key = state.user && !state.preview ? chatsKey(state.user.id) : CHATS_KEY;
+  try { localStorage.setItem(key, JSON.stringify(state.chats)); } catch (e) { /* kota dolu */ }
+  scheduleSync();
+}
+
+/* --- sunucu eşlemesi --- */
+function chatToRow(chat, userId) {
+  return {
+    id: chat.id,
+    user_id: userId,
+    title: chat.title || "Yeni sohbet",
+    // reasoning/sources jsonb içinde korunur; arayüz bayrakları (_...) gitmez.
+    messages: (chat.messages || []).map(m => {
+      const out = {};
+      for (const k of Object.keys(m)) if (!k.startsWith("_")) out[k] = m[k];
+      return out;
+    }),
+    created_at: new Date(chat.createdAt || Date.now()).toISOString(),
+    updated_at: new Date(chat.updatedAt || chat.createdAt || Date.now()).toISOString()
+  };
+}
+function rowToChat(row) {
+  return {
+    id: row.id,
+    title: row.title || "Yeni sohbet",
+    createdAt: Date.parse(row.created_at) || Date.now(),
+    updatedAt: Date.parse(row.updated_at) || Date.parse(row.created_at) || Date.now(),
+    messages: Array.isArray(row.messages) ? row.messages : []
+  };
+}
+// Sunucu + yerel birleşimi: aynı kimlikte yeni olan kazanır, yalnızca yerelde
+// olanlar (taşınacaklar) korunur. Sonuç güncelleme sırasına göre dizilir.
+function mergeChats(local, remote) {
+  const byId = new Map();
+  for (const chat of remote) byId.set(chat.id, chat);
+  for (const chat of local) {
+    const existing = byId.get(chat.id);
+    if (!existing || (chat.updatedAt || 0) > (existing.updatedAt || 0)) byId.set(chat.id, chat);
+  }
+  return Array.from(byId.values()).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+}
+async function fetchRemoteChats(client, userId) {
+  const { data, error } = await client.from("chats")
+    .select("id,title,messages,created_at,updated_at")
+    .eq("user_id", userId)
+    .order("updated_at", { ascending: false });
+  if (error) throw error;
+  return (data || []).map(rowToChat);
+}
+async function pushChats(client, userId, chats) {
+  if (!chats.length) return;
+  const { error } = await client.from("chats")
+    .upsert(chats.map(c => chatToRow(c, userId)), { onConflict: "id" });
+  if (error) throw error;
+}
+async function deleteRemoteChats(client, userId, ids) {
+  if (!ids.length) return;
+  const { error } = await client.from("chats").delete()
+    .eq("user_id", userId).in("id", ids);
+  if (error) throw error;
+}
+function syncUnavailable() {
+  if (!syncWarned) {
+    syncWarned = true;
+    toast("Sohbetler senkronlanamadı, bu cihazda saklanıyor.");
+  }
+}
+// Girişte: sunucudakileri al, yerelde olup sunucuda olmayanları taşı.
+async function syncFromServer() {
+  if (!sb || !state.user || state.preview) return;
+  const userId = state.user.id;
+  try {
+    const remote = await fetchRemoteChats(sb, userId);
+    if (!state.user || state.user.id !== userId) return; // bu arada çıkış/hesap değişti
+    syncedIds = new Set(remote.map(c => c.id));
+    state.chats = mergeChats(state.chats, remote);
+    normalizeChatIds();
+    saveChats(); // önbelleği tazele + taşınacakları debounce ile gönder
+    renderChatList(); renderMessages();
+  } catch (e) { syncUnavailable(); }
+}
+function scheduleSync() {
+  if (!sb || !state.user || state.preview) return;
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(flushSync, 800);
+}
+// Değişiklikleri gönder: mevcutları upsert et, silinenleri sunucudan da sil.
+// Akış sürerken yazılmaz; bitişte saveChats yeniden zamanlar.
+async function flushSync() {
+  clearTimeout(syncTimer); syncTimer = null;
+  if (!sb || !state.user || state.preview) return true;
+  if (state.streaming) { scheduleSync(); return false; }
+  const userId = state.user.id;
+  const current = state.chats.slice();
+  const currentIds = new Set(current.map(c => c.id));
+  const removed = Array.from(syncedIds).filter(id => !currentIds.has(id));
+  try {
+    await pushChats(sb, userId, current);
+    await deleteRemoteChats(sb, userId, removed);
+    if (state.user && state.user.id === userId) syncedIds = currentIds;
+    syncWarned = false;
+    return true;
+  } catch (e) { syncUnavailable(); return false; }
 }
 function activeChat() { return state.chats.find(c => c.id === state.activeChatId) || null; }
 function newChat() {
@@ -239,6 +404,7 @@ function ensureChat(firstText) {
       id: uid(),
       title: firstText.replace(/\s+/g, " ").slice(0, 42) || "Yeni sohbet",
       createdAt: Date.now(),
+      updatedAt: Date.now(),
       messages: []
     };
     state.chats.unshift(chat);
@@ -1046,7 +1212,6 @@ function seedDemoChat() {
 /* ---------- başlangıç ---------- */
 async function init() {
   applyTheme();
-  loadChats();
   bindEvents();
   $("#greeting-text").textContent = GREETINGS[Math.floor(Math.random() * GREETINGS.length)];
 
@@ -1060,6 +1225,7 @@ async function init() {
   if (screen === "kayit" || screen === "giris") { showAuth(screen === "kayit" ? "signup" : "login"); return; }
   if (screen === "sohbet" || screen === "ayarlar" || params.get("onizleme") === "1") {
     state.preview = true;
+    loadChats();
     if (params.get("ornek") === "1") seedDemoChat();
     showChat();
     if (screen === "ayarlar") openSettings();
@@ -1073,12 +1239,17 @@ async function init() {
 
   if (sb) {
     const { data } = await sb.auth.getSession();
-    if (data.session) { state.user = data.session.user; showChat(); return; }
+    if (data.session) { enterChat(data.session.user); return; }
     sb.auth.onAuthStateChange((event, session) => {
-      if (session && !state.user) { state.user = session.user; state.preview = false; showChat(); }
-      if (!session && event === "SIGNED_OUT") { state.user = null; }
+      if (session && !state.user) enterChat(session.user);
+      if (!session && event === "SIGNED_OUT") {
+        state.user = null; state.chats = []; state.activeChatId = null; syncedIds = new Set();
+      }
     });
   }
   showAuth("signup");
 }
-document.addEventListener("DOMContentLoaded", init);
+if (typeof document !== "undefined") document.addEventListener("DOMContentLoaded", init);
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = { chatToRow, rowToChat, mergeChats, fetchRemoteChats, pushChats, deleteRemoteChats, normalizeChatIds, loadChats, saveChats, state, chatsKey, CHATS_KEY };
+}
