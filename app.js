@@ -1001,9 +1001,13 @@ async function runAssistant(chat) {
   } catch (err) {
     if (err.name === "AbortError") {
       assistantMsg.content = assistantMsg.content || "Cevap durduruldu.";
-    } else if (err.code === "no-api" || err instanceof TypeError) {
+    } else if (state.preview && (err.code === "no-api" || err instanceof TypeError)) {
       // Yerel önizleme: /api/chat yok. Açıkça etiketli örnek cevap.
       await streamPreview(chat, assistantMsg, lastUser ? lastUser.content : "");
+    } else if (err.code === "no-api") {
+      assistantMsg.content = "Oturumun süresi dolmuş olabilir. Çıkış yapıp tekrar giriş yapar mısın?";
+    } else if (err instanceof TypeError) {
+      assistantMsg.content = "Bağlantı sorunu oldu, cevap alınamadı. İnternetini kontrol edip tekrar dener misin?";
     } else {
       assistantMsg.content = "Üzgünüm, cevap üretilemedi. " + err.message;
     }
