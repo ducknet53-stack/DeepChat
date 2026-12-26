@@ -195,8 +195,17 @@ html[data-theme="dark"] .new-chat-btn{background:#2C2C30;box-shadow:none}
   background:var(--hover);border-radius:6px;padding:1px 6px;
 }
 .msg-assistant blockquote{border-left:3px solid var(--border);padding-left:14px;color:var(--muted);margin:0 0 12px}
-.msg-assistant table{border-collapse:collapse;margin:0 0 12px;display:block;overflow-x:auto}
-.msg-assistant th,.msg-assistant td{border:1px solid var(--border);padding:6px 12px;font-size:14px}
+.msg-assistant .table-wrap{overflow-x:auto;margin:0 0 12px;max-width:100%}
+.msg-assistant table{border-collapse:collapse;width:max-content;min-width:100%}
+.msg-assistant th,.msg-assistant td{
+  border:1px solid var(--border);padding:7px 12px;font-size:14px;line-height:1.45;
+  min-width:120px;text-align:left;vertical-align:top;
+  word-break:normal;overflow-wrap:break-word;
+}
+.msg-assistant th{background:var(--hover);font-weight:600}
+.msg-assistant th:first-child,.msg-assistant td:first-child{min-width:150px}
+.msg-assistant .katex{font-size:1.06em}
+.msg-assistant .katex-display{overflow-x:auto;overflow-y:hidden;padding:6px 2px;margin:0 0 12px}
 .code-block{border:1px solid var(--border);border-radius:14px;overflow:hidden;margin:0 0 14px;background:var(--code-bg)}
 .code-head{
   display:flex;justify-content:space-between;align-items:center;

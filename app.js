@@ -519,8 +519,81 @@ function linkifyCitations(html, sources) {
 }
 
 /* ---------- Markdown ---------- */
+// LaTeX parçalarını Markdown'dan önce yer tutucuyla ayırır; böylece alt çizgi/yıldız
+// gibi işaretler Markdown tarafından bozulmaz. Kod blokları ve satır içi koda dokunulmaz.
+// Para birimi olarak geçen $ (örn. "$5 ile $10 arası") matematik sanılmaz: satır içi
+// formül boşlukla başlayıp bitemez ve yalnızca sayı/para ifadesi olamaz.
+function extractMath(text) {
+  const items = [];
+  const stash = (tex, display, raw) => {
+    const token = "\uE000MATH" + items.length + "\uE001";
+    items.push({ token, tex, display, raw });
+    return token;
+  };
+  const scan = (segment) => {
+    let out = "";
+    let i = 0;
+    while (i < segment.length) {
+      const rest = segment.slice(i);
+      let m;
+      if ((m = rest.match(/^\$\$([\s\S]+?)\$\$/)) && m[1].trim()) {
+        out += stash(m[1].trim(), true, m[0]);
+        i += m[0].length;
+      } else if ((m = rest.match(/^\\\[([\s\S]+?)\\\]/)) && m[1].trim()) {
+        out += stash(m[1].trim(), true, m[0]);
+        i += m[0].length;
+      } else if ((m = rest.match(/^\\\((.+?)\\\)/)) && m[1].trim() && !/\n/.test(m[1])) {
+        out += stash(m[1].trim(), false, m[0]);
+        i += m[0].length;
+      } else if (segment[i] === "$" && segment[i - 1] !== "\\" &&
+                 !/[0-9A-Za-z]/.test(segment[i - 1] || "")) {
+        const end = segment.indexOf("$", i + 1);
+        const tex = end > i + 1 ? segment.slice(i + 1, end) : "";
+        const valid = tex && tex.length <= 300 && !/\n/.test(tex) &&
+          tex.trim() === tex &&
+          !/^[\d.,:%+\-\s]+$/.test(tex) &&
+          /[A-Za-z\\^_=<>+*\/(){}[\]|]/.test(tex) &&
+          !/\d/.test(segment[end + 1] || "");
+        if (valid) {
+          out += stash(tex, false, segment.slice(i, end + 1));
+          i = end + 1;
+        } else {
+          out += segment[i];
+          i += 1;
+        }
+      } else {
+        out += segment[i];
+        i += 1;
+      }
+    }
+    return out;
+  };
+  const parts = text.split(/(```[\s\S]*?(?:```|$)|``[^`]*?``|`[^`\n]*?`)/g);
+  const processed = parts.map((part, idx) => (idx % 2 === 1 ? part : scan(part))).join("");
+  return { text: processed, items };
+}
+function restoreMath(html, items) {
+  for (const item of items) {
+    let rendered = null;
+    if (window.katex) {
+      try {
+        rendered = window.katex.renderToString(item.tex, {
+          displayMode: item.display, throwOnError: false, strict: false
+        });
+      } catch (e) { rendered = null; }
+    }
+    if (!rendered) rendered = esc(item.raw); // CDN yoksa ham metin zararsız kalsın
+    if (item.display) {
+      html = html.split("<p>" + item.token + "</p>").join(rendered);
+    }
+    html = html.split(item.token).join(rendered);
+  }
+  return html;
+}
 function renderMarkdown(text, sources) {
   text = cleanCitations(text);
+  const math = extractMath(text);
+  text = math.text;
   let html;
   if (window.marked) {
     const renderer = new window.marked.Renderer();
@@ -560,6 +633,10 @@ function renderMarkdown(text, sources) {
     html = window.DOMPurify.sanitize(html, { ADD_TAGS: ["button", "svg", "use"], ADD_ATTR: ["data-copy-code", "href", "class", "target", "rel"] });
   }
   html = linkifyCitations(html, sources);
+  html = restoreMath(html, math.items);
+  // Geniş tablo sayfayı taşırmasın: yatay kaydırılabilen sarmalayıcıya al.
+  html = html.replace(/<table>[\s\S]*?<\/table>/g,
+    (table) => '<div class="table-wrap">' + table + "</div>");
   // Önizleme etiketi: Markdown ham HTML'i kaçışladığı için yer tutucudan üretilir.
   html = html.replace(/\[\[ONIZLEME_ETIKETI\]\]/g,
     '<span class="preview-tag">Önizleme cevabı — gerçek yapay zekâ bağlı değil</span>');
