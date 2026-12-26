@@ -14,6 +14,9 @@ ve kaynakları cevabın sonunda bağlantı olarak listeler.
 | `styles.css` | Açık + koyu tema, mobil düzen |
 | `app.js` | Kimlik, sohbet senkronu (Supabase + localStorage önbellek), Markdown/kod bloğu, streaming |
 | `supabase-chats.sql` | Sohbet senkronu tablosu + RLS politikaları (bir kez çalıştırılır) |
+| `supabase-usage.sql` | Kişi başı günlük mesaj limiti tablosu + RPC (bir kez çalıştırılır) |
+| `favicon.svg` / `og-image.png` | Logo (favicon) ve paylaşım önizleme görseli |
+| `robots.txt` / `sitemap.xml` | Arama motoru dosyaları |
 | `config.js` | Supabase URL + anon key (doldurulacak) |
 | `api/chat.js` | Groq streaming proxy (anahtar sadece sunucuda) |
 
@@ -33,6 +36,15 @@ ve kaynakları cevabın sonunda bağlantı olarak listeler.
    yapmış kullanıcının sohbetleri bu tabloda saklanır, hangi cihazdan
    girilirse aynı sohbetler gelir. SQL çalıştırılmazsa site çalışmaya devam
    eder ama sohbetler yalnızca o cihazda (localStorage) kalır.
+6. **Günlük limit (kota koruma):** `supabase-usage.sql` dosyasının içeriğini
+   de **SQL Editor**'a yapıştırıp bir kez çalıştır. `public.usage_daily`
+   tablosu ve `increment_usage` RPC'si oluşur. `/api/chat` yalnızca giriş
+   yapmış kullanıcıya cevap verir (Supabase access token zorunlu, yoksa 401);
+   kişi başı günlük limit **40** haktır, normal mesaj 1, Akıllı Arama açıkken
+   mesaj 2 hak düşer. Limit dolarsa kullanıcı "Günlük mesaj hakkın doldu
+   (40). Yarın tekrar gel!" mesajını görür. SQL çalıştırılmazsa site
+   kilitlenmez (fail-open) ama limit uygulanmaz; tek Groq ücretsiz kotasını
+   korumak için çalıştırılması önerilir.
 
 `config.js` boşken site **Önizleme modu** ile açılır: gerçek kayıt/giriş çalışmaz,
 arayüz gezilebilir ve cevaplar açıkça "Önizleme cevabı" etiketiyle üretilir.
@@ -41,6 +53,9 @@ arayüz gezilebilir ve cevaplar açıkça "Önizleme cevabı" etiketiyle üretil
 1. [console.groq.com](https://console.groq.com) üzerinden ücretsiz API anahtarı oluştur.
 2. Anahtarı **asla** koda/frontend'e yazma; Vercel ortam değişkeni olarak tanımla:
    - `GROQ_API_KEY` (zorunlu)
+   - `DAILY_LIMIT` (isteğe bağlı, kişi başı günlük hak; varsayılan `40`)
+   - `SUPABASE_URL` / `SUPABASE_ANON_KEY` (isteğe bağlı; boşsa `config.js`
+     içindeki herkese açık değerler kullanılır)
    - `GROQ_MODEL` (isteğe bağlı, varsayılan `qwen/qwen3.8-27b`)
    - `GROQ_REASONING_MODEL` (isteğe bağlı; Derin Düşünme açıkken kullanılır,
      boşsa `GROQ_MODEL` + `reasoning_effort` parametresi kullanılır)
@@ -72,6 +87,9 @@ Ekran parametreleri: `?ekran=kayit|giris|sohbet|ayarlar`, `?tema=koyu|acik`,
 - Kayıt ol (e-posta + şifre + kod alanı, `verifyOtp`) / Giriş yap / şifremi unuttum
 - Oturum kalıcılığı, profil menüsünden çıkış
 - Hesap senkronu: sohbetler Supabase'de, cihazlar arası aynı geçmiş
+- Kişi başı günlük limit (40 hak, Akıllı Arama 2) + girişsiz API kapalı
+- SEO/paylaşım: başlık, açıklama, Open Graph/Twitter kartı, og-image,
+  favicon, robots.txt, sitemap.xml
 - Sohbet ekranı: yan liste (Bugün/Önceki, arama, silme), değişken selamlama,
   Derin Düşünme + Akıllı Arama düğmeleri, ataç adı, streaming cevap
 - Akıllı Arama: gerçek web araması (Groq `browser_search`), kaynak bağlantıları

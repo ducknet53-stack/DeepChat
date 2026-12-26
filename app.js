@@ -922,10 +922,22 @@ async function runAssistant(chat) {
     smartSearch: state.smartSearch
   };
   try {
+    // Önizleme modunda gerçek API çağrılmaz (etiketli örnek cevap);
+    // girişli kullanıcıda oturum tokenı gönderilir, API kimliği ve
+    // günlük limiti bununla doğrular.
+    let accessToken = "";
+    if (sb && state.user && !state.preview) {
+      const { data } = await sb.auth.getSession();
+      accessToken = (data && data.session && data.session.access_token) || "";
+    }
+    if (!accessToken) throw Object.assign(new Error("no-api"), { code: "no-api" });
     state.abort = new AbortController();
     const res = await fetch("/api/chat", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer " + accessToken
+      },
       body: JSON.stringify(payload),
       signal: state.abort.signal
     });
