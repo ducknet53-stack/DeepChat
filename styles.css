@@ -469,3 +469,6 @@ a.source-item:hover{background:var(--hover)}
   .sources-modal{max-width:calc(100vw - 16px);max-height:92dvh;border-radius:18px}
   .modal-overlay{padding:8px}
 }
+.moved-logo{width:72px;height:72px;display:block;margin:6px auto 14px}
+.moved-stay{display:block;margin:12px auto 0;background:none;border:none;color:var(--muted);font-size:14px;cursor:pointer;padding:6px 10px}
+.moved-stay:hover{color:var(--text);text-decoration:underline}

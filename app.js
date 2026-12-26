@@ -1137,6 +1137,14 @@ function bindEvents() {
     if (ev.target === ev.currentTarget) ev.currentTarget.hidden = true;
   });
   $("#contact-close").addEventListener("click", () => { $("#contact-overlay").hidden = true; });
+  // Eski vercel adresinden girenlere yeni adres ekranı (oturumda bir kez)
+  if (location.hostname.endsWith(".vercel.app") && !sessionStorage.getItem("deepchat_moved_seen")) {
+    $("#moved-overlay").hidden = false;
+    const dismissMoved = () => { $("#moved-overlay").hidden = true; sessionStorage.setItem("deepchat_moved_seen", "1"); };
+    $("#moved-close").addEventListener("click", dismissMoved);
+    $("#moved-stay").addEventListener("click", dismissMoved);
+    $("#moved-overlay").addEventListener("click", ev => { if (ev.target.id === "moved-overlay") dismissMoved(); });
+  }
   $("#contact-overlay").addEventListener("click", ev => {
     if (ev.target === ev.currentTarget) ev.currentTarget.hidden = true;
   });
