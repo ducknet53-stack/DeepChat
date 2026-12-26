@@ -1098,7 +1098,7 @@ const LEGAL = {
   help: {
     title: "Yardım ve geri bildirim",
     body: "<p>DeepChat v1: kayıt ol, sor sorunu yaz, cevabı akış hâlinde al. <strong>Derin Düşünme</strong> açıkken düşünme süreci cevabın üstünde canlı görünür, bitince katlanır. <strong>Akıllı Arama</strong> güncel bilgi gerektiğinde web'de arar; bulunan sayfalar cevabın üstünde ve altında gösterilir, tıklayınca kaynak listesi açılır.</p>" +
-      "<p>Geri bildirim için site sahibine ulaşın. Önizleme modunda gerçek kayıt ve yapay zekâ cevabı çalışmaz; kurulum tamamlanınca ikisi de aktifleşir.</p>"
+      "<p>Yardım veya bir sorun mu var? Maille iletişime geçin: <a href='mailto:muse-info-talko@muse.ai?subject=DeepChat%20yard%C4%B1m'>muse-info-talko@muse.ai</a></p>"
   }
 };
 function openLegal(key) {

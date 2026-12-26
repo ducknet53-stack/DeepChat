@@ -150,6 +150,9 @@ html[data-theme="dark"] .new-chat-btn{background:#2C2C30;box-shadow:none}
 }
 .profile-menu button{display:block;width:100%;text-align:left;padding:10px 12px;border-radius:10px;font-size:14.5px}
 .profile-menu button:hover{background:var(--hover)}
+.profile-menu-mail{display:block;padding:10px 12px;border-radius:10px;font-size:14.5px;color:var(--text);text-decoration:none;line-height:1.35}
+.profile-menu-mail:hover{background:var(--hover)}
+.profile-menu-mail span{font-size:12.5px;color:var(--muted);word-break:break-all}
 
 .main-area{flex:1;min-width:0;display:flex;flex-direction:column;position:relative}
 .main-top{
