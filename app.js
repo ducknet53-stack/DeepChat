@@ -333,7 +333,8 @@ function linkifyCitations(html, sources) {
     const frag = document.createDocumentFragment();
     let last = 0;
     for (const m of node.nodeValue.matchAll(/\[(\d+)\]/g)) {
-      const n = Number(m[1]);
+      let n = Number(m[1]);
+      if (n === 0) n = 1; // model bazen 0'dan başlayan atıf bırakıyor
       if (!known.has(n)) continue;
       frag.appendChild(document.createTextNode(node.nodeValue.slice(last, m.index)));
       const sup = document.createElement("sup");
