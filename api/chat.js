@@ -1,7 +1,15 @@
 // DeepChat — Vercel serverless fonksiyonu: Groq'a streaming proxy.
 // GROQ_API_KEY sadece sunucu ortam değişkeninden okunur, frontend'e asla gönderilmez.
+// Kimlik + kota: istekte Authorization: Bearer <Supabase access token>
+// zorunludur; token Supabase Auth ile doğrulanır, sonra kişi başı günlük
+// limit increment_usage RPC'siyle sayılır (normal mesaj 1, Akıllı Arama 2,
+// limit varsayılan 40). RPC/tablo yoksa (supabase-usage.sql çalıştırılmamışsa)
+// hata loglanır ve istek devam eder (fail-open).
 // Ortam değişkenleri:
 //   GROQ_API_KEY          (zorunlu)
+//   SUPABASE_URL / SUPABASE_ANON_KEY (isteğe bağlı; boşsa config.js'deki
+//                          herkese açık değerler kullanılır, service key yok)
+//   DAILY_LIMIT           (isteğe bağlı, varsayılan 40)
 //   GROQ_MODEL            (varsayılan: qwen/qwen3.8-27b)
 //   GROQ_REASONING_MODEL  (Derin Düşünme açıkken; boşsa GROQ_MODEL kullanılır)
 //   GROQ_SEARCH_MODEL     (Akıllı Arama açıkken; varsayılan: openai/gpt-oss-120b,
@@ -38,6 +46,55 @@ const SEARCH_PROMPT_EXTRA = [
   "sonuçlarının sırasına karşılık gelsin. Cevabın sonuna \"Kaynaklar\" listesi",
   "veya bağlantı listesi ekleme, kaynaklar arayüzde ayrıca gösteriliyor."
 ].join(" ");
+
+// config.js'deki herkese açık değerler (publishable/anon key gizli değildir).
+const FALLBACK_SUPABASE_URL = "https://easswghjflodlxnsfikh.supabase.co";
+const FALLBACK_SUPABASE_ANON_KEY = "sb_publishable_UIcb3lk8XYuCLtf2O9Mjhg_gQSu0aS3";
+
+function supabaseConfig() {
+  return {
+    url: String(process.env.SUPABASE_URL || FALLBACK_SUPABASE_URL).replace(/\/+$/, ""),
+    anonKey: process.env.SUPABASE_ANON_KEY || FALLBACK_SUPABASE_ANON_KEY
+  };
+}
+
+function bearerToken(req) {
+  const header = (req.headers && (req.headers.authorization || req.headers.Authorization)) || "";
+  const match = /^Bearer\s+(.+)$/i.exec(String(header).trim());
+  return match ? match[1].trim() : "";
+}
+
+// Tokenı Supabase Auth'a sorar; geçerliyse kullanıcı nesnesi, değilse null.
+async function verifyUser(token) {
+  if (!token) return null;
+  const { url, anonKey } = supabaseConfig();
+  const res = await fetch(url + "/auth/v1/user", {
+    headers: { "apikey": anonKey, "Authorization": "Bearer " + token }
+  });
+  if (!res.ok) return null;
+  const user = await res.json().catch(() => null);
+  return user && user.id ? user : null;
+}
+
+// Günlük sayacı atomik artırır. Dönüş: {allowed, used} veya RPC/tablo
+// yoksa/hatada null (çağıran fail-open devam eder).
+async function incrementUsage(token, cost, limit) {
+  const { url, anonKey } = supabaseConfig();
+  const res = await fetch(url + "/rest/v1/rpc/increment_usage", {
+    method: "POST",
+    headers: {
+      "apikey": anonKey,
+      "Authorization": "Bearer " + token,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({ p_cost: cost, p_limit: limit })
+  });
+  if (!res.ok) throw new Error("increment_usage HTTP " + res.status);
+  const data = await res.json().catch(() => null);
+  const row = Array.isArray(data) ? data[0] : data;
+  if (!row || typeof row.allowed !== "boolean") throw new Error("increment_usage beklenmeyen cevap");
+  return { allowed: row.allowed, used: Number(row.used) || 0 };
+}
 
 function sendJson(res, status, obj) {
   res.statusCode = status;
@@ -127,6 +184,36 @@ module.exports = async function handler(req, res) {
   }
   if (messages.length === 1) {
     return sendJson(res, 400, { error: "Mesaj bulunamadı, bir şeyler yazıp tekrar dene." });
+  }
+
+  // Kimlik doğrulama: giriş yapmamış istek yapay zekâyı kullanamaz.
+  const token = bearerToken(req);
+  let user = null;
+  try {
+    user = await verifyUser(token);
+  } catch (err) {
+    user = null;
+  }
+  if (!user) {
+    return sendJson(res, 401, {
+      code: "unauthorized",
+      error: "Devam etmek için giriş yapmalısın. Oturumun dolmuş olabilir, tekrar giriş yapıp dene."
+    });
+  }
+
+  // Kişi başı günlük limit (kota koruma). Akıllı Arama daha pahalı: 2 hak.
+  const dailyLimit = Math.max(1, parseInt(process.env.DAILY_LIMIT, 10) || 40);
+  try {
+    const usage = await incrementUsage(token, smartSearch ? 2 : 1, dailyLimit);
+    if (usage && !usage.allowed) {
+      return sendJson(res, 429, {
+        code: "daily_limit",
+        error: "Günlük mesaj hakkın doldu (" + dailyLimit + "). Yarın tekrar gel!"
+      });
+    }
+  } catch (err) {
+    // supabase-usage.sql henüz çalıştırılmamış olabilir; site kilitlenmesin.
+    console.error("DeepChat kullanım limiti uygulanamadı (fail-open):", err && err.message);
   }
 
   const baseModel = process.env.GROQ_MODEL || "qwen/qwen3.8-27b";
@@ -265,4 +352,4 @@ module.exports = async function handler(req, res) {
 };
 
 // Birim testi için
-module.exports._test = { extractSourceItems };
+module.exports._test = { extractSourceItems, bearerToken, verifyUser, incrementUsage };
