@@ -14,6 +14,10 @@
 //   GROQ_REASONING_MODEL  (Derin Düşünme açıkken; boşsa GROQ_MODEL kullanılır)
 //   GROQ_SEARCH_MODEL     (Akıllı Arama açıkken; varsayılan: openai/gpt-oss-120b,
 //                          yerleşik browser_search aracını destekleyen model gerekir)
+//   GROQ_MAX_TOKENS       (isteğe bağlı; varsayılan 8192) Cevap token sınırı.
+//                          Cevap yine de "length" ile kesilirse sunucu, kaldığı
+//                          yerden en fazla 3 kez otomatik devam isteği gönderir;
+//                          kullanıcı akışı kesintisiz görür.
 //
 // İstemciye giden akış (SSE):
 //   data: {"choices":[{"delta":{"content":"..."}}]}          cevap metni
@@ -230,11 +234,17 @@ module.exports = async function handler(req, res) {
   // kapalıyken hiç gösterilmesin (hidden).
   const reasoningFormat = deepThink ? "parsed" : "hidden";
 
-  async function callGroq(effort, format) {
-    const payload = { model, messages, stream: true, temperature: 0.7 };
-    if (effort) payload.reasoning_effort = effort;
-    if (format) payload.reasoning_format = format;
-    if (smartSearch) {
+  // Uzun kod cevapları varsayılan sınırda satır ortasında kesiliyordu:
+  // açıkça yüksek bir sınır iste. Model parametreyi desteklemezse 400
+  // fallback zincirinin son halkası parametresiz dener.
+  const maxCompletionTokens = Math.max(256, parseInt(process.env.GROQ_MAX_TOKENS, 10) || 8192);
+
+  async function callGroq(variant, callMessages, withTools) {
+    const payload = { model, messages: callMessages, stream: true, temperature: 0.7 };
+    if (variant.maxTokens) payload.max_completion_tokens = maxCompletionTokens;
+    if (variant.effort) payload.reasoning_effort = variant.effort;
+    if (variant.format) payload.reasoning_format = variant.format;
+    if (withTools) {
       payload.tools = [{ type: "browser_search" }];
       payload.tool_choice = "auto";
     }
@@ -248,17 +258,24 @@ module.exports = async function handler(req, res) {
     });
   }
 
+  // 400 fallback zinciri: önce reasoning_format düşer (effort kalarak),
+  // sonra reasoning parametreleri, en son max_completion_tokens.
+  // Arama aracı her denemede payload'da kalır. Başarılı varyant saklanır;
+  // devam istekleri de aynı varyantla gider.
+  const variants = [
+    { effort: reasoningEffort, format: reasoningFormat, maxTokens: true },
+    { effort: reasoningEffort, format: null, maxTokens: true }
+  ];
+  if (reasoningEffort) variants.push({ effort: null, format: null, maxTokens: true });
+  variants.push({ effort: null, format: null, maxTokens: false });
+
   let upstream;
+  let activeVariant = variants[0];
   try {
-    upstream = await callGroq(reasoningEffort, reasoningFormat);
-    if (!upstream.ok && upstream.status === 400) {
-      // Model reasoning_format'ı desteklemiyor olabilir: önce formatsız
-      // (effort kalarak), yine 400 ise reasoning parametrelerisiz tekrar dene.
-      // Arama aracı her denemede payload'da kalır.
-      upstream = await callGroq(reasoningEffort, null);
-      if (!upstream.ok && upstream.status === 400 && reasoningEffort) {
-        upstream = await callGroq(null, null);
-      }
+    for (const variant of variants) {
+      activeVariant = variant;
+      upstream = await callGroq(variant, messages, smartSearch);
+      if (upstream.ok || upstream.status !== 400) break;
     }
   } catch (err) {
     return sendJson(res, 502, { error: "Yapay zekâ servisine ulaşılamadı, birazdan tekrar dene." });
@@ -305,48 +322,88 @@ module.exports = async function handler(req, res) {
     }
     if (fresh.length) writeEvent({ deepchat: { type: "sources", items: fresh } });
   }
-  function forwardLine(line) {
+  // Bir satırı iletir; cevabın o ana kadarki metnini ve finish_reason'ı
+  // state içinde biriktirir. [DONE] burada iletilmez: devam isteği gerekip
+  // gerekmediği belli olmadan akış kapatılmaz, tek [DONE] en sonda gider.
+  function forwardLine(line, state, forwardReasoning) {
     const trimmed = line.trim();
     if (!trimmed.startsWith("data:")) return;
     const data = trimmed.slice(5).trim();
-    if (data === "[DONE]") {
-      res.write("data: [DONE]\n\n");
-      return;
-    }
+    if (data === "[DONE]") return;
     let json;
     try { json = JSON.parse(data); } catch (e) { return; }
     const choice = json.choices && json.choices[0];
     const delta = (choice && choice.delta) || {};
+    if (choice && choice.finish_reason) state.finishReason = choice.finish_reason;
     // Kaynaklar delta'da, choice'da veya üst düzeyde gelebilir.
     forwardSources(delta.executed_tools || (choice && choice.executed_tools) || json.executed_tools);
-    if (deepThink) {
+    if (deepThink && forwardReasoning) {
       const reasoning = typeof delta.reasoning === "string" ? delta.reasoning
         : typeof delta.reasoning_content === "string" ? delta.reasoning_content
         : "";
       if (reasoning) writeEvent({ deepchat: { type: "reasoning", text: reasoning } });
     }
     if (typeof delta.content === "string" && delta.content) {
+      state.content += delta.content;
       writeEvent({ choices: [{ delta: { content: delta.content } }] });
     }
   }
 
-  const reader = upstream.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-  try {
+  async function streamUpstream(body, forwardReasoning) {
+    const state = { content: "", finishReason: null };
+    const reader = body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
       buffer += decoder.decode(value, { stream: true });
       const lines = buffer.split("\n");
       buffer = lines.pop();
-      for (const line of lines) forwardLine(line);
+      for (const line of lines) forwardLine(line, state, forwardReasoning);
     }
     buffer += decoder.decode();
-    if (buffer.trim()) forwardLine(buffer);
+    if (buffer.trim()) forwardLine(buffer, state, forwardReasoning);
+    return state;
+  }
+
+  try {
+    let segment = await streamUpstream(upstream.body, true);
+    let answerSoFar = segment.content;
+    // Cevap token sınırına takılıp yarıda kesildiyse (finish_reason
+    // "length") kaldığı yerden otomatik devam et: o ana kadarki metin
+    // assistant mesajı olarak eklenir, model tekrar etmeden sürdürür.
+    // En fazla 3 devam; arama aracı devam isteklerinde gönderilmez
+    // (kaynaklar ilk parçadan zaten iletildi), düşünme metni de devam
+    // parçalarından iletilmez (düşünme bloğu bozulmasın).
+    for (let attempt = 0; segment.finishReason === "length" && attempt < 3; attempt++) {
+      const continueMessages = messages.slice();
+      if (answerSoFar) continueMessages.push({ role: "assistant", content: answerSoFar });
+      continueMessages.push({
+        role: "user",
+        content: "Cevabın token sınırına takılıp yarıda kesildi. Kaldığın yerden aynen devam et; önceki kısmı tekrar etme, giriş veya açıklama ekleme, doğrudan kesildiği yerden sürdür."
+      });
+      // Devam parçasında uzun düşünme token yemesin: effort düşük,
+      // düşünme metni gizli (format destekleniyorsa).
+      const continueVariant = {
+        effort: activeVariant.effort ? "low" : null,
+        format: activeVariant.format ? "hidden" : null,
+        maxTokens: activeVariant.maxTokens
+      };
+      let next;
+      try {
+        next = await callGroq(continueVariant, continueMessages, false);
+      } catch (err) {
+        break;
+      }
+      if (!next.ok || !next.body) break; // kota vb.: kısmi cevap kullanıcıda kalır
+      segment = await streamUpstream(next.body, false);
+      answerSoFar += segment.content;
+    }
   } catch (err) {
     // Akış yarıda koptu; eldeki kısmi cevap kullanıcıda kalır.
   } finally {
+    res.write("data: [DONE]\n\n");
     res.end();
   }
 };
