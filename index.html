@@ -69,6 +69,7 @@
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m4 12.5 5 5L20 6.5" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></symbol>
     <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-mail" viewBox="0 0 24 24"><rect x="2.5" y="5" width="19" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m3.5 7 8.5 6 8.5-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   </defs>
 </svg>
 
@@ -163,7 +164,7 @@
       <div class="profile-menu" id="profile-menu" hidden>
         <button data-menu="settings">Ayarlar</button>
         <button data-menu="help">Yardım ve geri bildirim</button>
-        <a class="profile-menu-mail" href="mailto:muse-info-talko@muse.ai?subject=DeepChat%20yard%C4%B1m">Yardım veya bir sorun mu var?<br><span>Maille iletişime geçin: muse-info-talko@muse.ai</span></a>
+        <button data-menu="contact">Yardım veya bir sorun mu var?</button>
         <button data-menu="logout">Oturumu kapat</button>
       </div>
     </div>
@@ -316,6 +317,18 @@
       <button class="icon-btn" id="sources-close" aria-label="Kapat"><svg><use href="#i-x"/></svg></button>
     </div>
     <div class="sources-list" id="sources-list"></div>
+  </div>
+</div>
+
+<!-- ============ YARDIM / İLETİŞİM MODALI ============ -->
+<div class="modal-overlay" id="contact-overlay" hidden>
+  <div class="contact-modal" role="dialog" aria-modal="true" aria-label="Yardım ve iletişim">
+    <button class="icon-btn settings-close" id="contact-close" aria-label="Kapat"><svg><use href="#i-x"/></svg></button>
+    <div class="contact-icon"><svg><use href="#i-mail"/></svg></div>
+    <h2>Yardım veya bir sorun mu var?</h2>
+    <p>Maille iletişime geçin, en kısa sürede dönüş yapalım.</p>
+    <div class="contact-address">muse-info-talko@muse.ai</div>
+    <a class="contact-btn" href="mailto:muse-info-talko@muse.ai?subject=DeepChat%20yard%C4%B1m"><svg><use href="#i-mail"/></svg>Mail Gönder</a>
   </div>
 </div>
 

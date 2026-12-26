@@ -1136,6 +1136,10 @@ function bindEvents() {
   $("#legal-overlay").addEventListener("click", ev => {
     if (ev.target === ev.currentTarget) ev.currentTarget.hidden = true;
   });
+  $("#contact-close").addEventListener("click", () => { $("#contact-overlay").hidden = true; });
+  $("#contact-overlay").addEventListener("click", ev => {
+    if (ev.target === ev.currentTarget) ev.currentTarget.hidden = true;
+  });
   $("#sources-close").addEventListener("click", closeSources);
   $("#sources-overlay").addEventListener("click", ev => {
     if (ev.target === ev.currentTarget) closeSources();
@@ -1187,6 +1191,7 @@ function bindEvents() {
     const action = btn.dataset.menu;
     if (action === "settings") openSettings();
     else if (action === "help") openLegal("help");
+    else if (action === "contact") $("#contact-overlay").hidden = false;
     else if (action === "logout") logout();
   }));
 
