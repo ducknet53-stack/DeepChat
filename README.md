@@ -15,6 +15,8 @@ ve kaynakları cevabın sonunda bağlantı olarak listeler.
 | `app.js` | Kimlik, sohbet senkronu (Supabase + localStorage önbellek), Markdown/kod bloğu, streaming |
 | `supabase-chats.sql` | Sohbet senkronu tablosu + RLS politikaları (bir kez çalıştırılır) |
 | `supabase-usage.sql` | Kişi başı günlük mesaj limiti tablosu + RPC (bir kez çalıştırılır) |
+| `admin.html` | Yönetici paneli: kullanıcı listesi → sohbetler → mesajlar |
+| `supabase-admin.sql` | Admin paneli RPC'leri (bir kez çalıştırılır) |
 | `favicon.svg` / `og-image.png` | Logo (favicon) ve paylaşım önizleme görseli |
 | `robots.txt` / `sitemap.xml` | Arama motoru dosyaları |
 | `config.js` | Supabase URL + anon key (doldurulacak) |
@@ -45,6 +47,16 @@ ve kaynakları cevabın sonunda bağlantı olarak listeler.
    (40). Yarın tekrar gel!" mesajını görür. SQL çalıştırılmazsa site
    kilitlenmez (fail-open) ama limit uygulanmaz; tek Groq ücretsiz kotasını
    korumak için çalıştırılması önerilir.
+7. **Yönetici paneli:** `supabase-admin.sql` dosyasının içeriğini de
+   **SQL Editor**'a yapıştırıp bir kez çalıştır. Panel `/admin.html`
+   adresindedir; yalnızca yönetici hesabı (`yapayzekaatolyesi4@gmail.com`)
+   girebilir — kilit SQL tarafındaki RPC kontrollerindedir, başka hesapla
+   giriş yapılırsa panel açılmaz ve veri dönmez. Panelde kullanıcı mailleri
+   listelenir, maile tıklayınca o kullanıcının sohbetleri, sohbete
+   tıklayınca mesajları görünür; üstte toplam kullanıcı/sohbet ve bugünkü
+   mesaj hakkı istatistikleri vardır. SQL çalıştırılmazsa panel açılır ama
+   veri yüklenemez (uyarı gösterir). Gizlilik Politikası, sohbetlerin
+   güvenlik/destek amacıyla yönetici tarafından incelenebileceğini belirtir.
 
 `config.js` boşken site **Önizleme modu** ile açılır: gerçek kayıt/giriş çalışmaz,
 arayüz gezilebilir ve cevaplar açıkça "Önizleme cevabı" etiketiyle üretilir.
@@ -88,6 +100,8 @@ Ekran parametreleri: `?ekran=kayit|giris|sohbet|ayarlar`, `?tema=koyu|acik`,
 - Oturum kalıcılığı, profil menüsünden çıkış
 - Hesap senkronu: sohbetler Supabase'de, cihazlar arası aynı geçmiş
 - Kişi başı günlük limit (40 hak, Akıllı Arama 2) + girişsiz API kapalı
+- Yönetici paneli (`/admin.html`): kullanıcı → sohbet → mesaj logları,
+  istatistik kartları, mail arama; kilit SQL RPC tarafında
 - SEO/paylaşım: başlık, açıklama, Open Graph/Twitter kartı, og-image,
   favicon, robots.txt, sitemap.xml
 - Sohbet ekranı: yan liste (Bugün/Önceki, arama, silme), değişken selamlama,

@@ -1092,7 +1092,7 @@ const LEGAL = {
   privacy: {
     title: "Gizlilik Politikası",
     body: "<p>DeepChat; hesabınız için e-posta adresinizi, sohbetleriniz için yazdığınız mesajları işler. Mesajlar cevabın üretilmesi için yapay zekâ sağlayıcısına gönderilir.</p>" +
-      "<p>Sohbet geçmişi bu sürümde tarayıcınızda (localStorage) saklanır; Ayarlar &gt; Veri bölümünden silebilir veya dışa aktarabilirsiniz.</p>" +
+      "<p>Sohbetleriniz hesabınızda saklanır, böylece her cihazdan aynı geçmişe ulaşırsınız. Güvenlik ve destek amacıyla sohbetler yönetici tarafından incelenebilir. Sohbetlerinizi Ayarlar &gt; Veri bölümünden silebilir veya dışa aktarabilirsiniz.</p>" +
       "<p>Bu metin v1 için hazırlanmış kısa bir taslaktır; yayın öncesi gözden geçirilmelidir.</p>"
   },
   help: {

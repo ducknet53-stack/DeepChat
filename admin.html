@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="tr" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>DeepChat — Yönetici Paneli</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#4D7CFE">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<style>
+:root{
+  --blue:#4D7CFE; --blue-strong:#5685FF; --blue-soft:#EAF0FF; --blue-soft-border:#B9CCFF;
+  --bg:#FFFFFF; --sidebar-bg:#F7F9F7; --text:#1A1A1C; --muted:#8A8F98; --faint:#B7BBC2;
+  --border:#E4E7EC; --field-bg:#FFFFFF; --field-border:#D8DCE3; --hover:#EFF1F4;
+  --user-bubble:#EAF0FF; --card:#FFFFFF; --danger:#E5484D;
+}
+html[data-theme="dark"]{
+  --bg:#171719; --sidebar-bg:#1D1D20; --text:#F2F3F5; --muted:#9BA0A8; --faint:#6E737B;
+  --border:#2E2E33; --field-bg:#202022; --field-border:#3F3F42; --hover:#2A2A2E;
+  --user-bubble:#26345C; --card:#232327;
+  --blue-soft:#26345C; --blue-soft-border:#3D5AA8;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  background:var(--bg);color:var(--text);-webkit-font-smoothing:antialiased;
+}
+button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
+input{font:inherit;color:inherit}
+a{color:var(--blue-strong);text-decoration:none}
+[hidden]{display:none!important}
+
+/* Marka */
+.brand{display:flex;align-items:center;gap:8px;color:var(--blue)}
+.brand-mark{width:30px;height:30px;flex:none}
+.brand-name{font-size:24px;font-weight:700;letter-spacing:-.5px;color:var(--blue)}
+.brand-tag{font-size:13px;font-weight:600;color:var(--muted);border:1px solid var(--border);
+  border-radius:999px;padding:2px 10px;margin-left:2px}
+
+/* Giriş / reddedildi ekranları */
+.center-view{min-height:100dvh;display:flex;flex-direction:column;align-items:center;padding:24px 16px}
+.center-box{width:100%;max-width:340px;margin:auto 0;padding-top:4vh}
+.center-box .brand{justify-content:center}
+.center-info{text-align:center;color:var(--muted);font-size:14px;line-height:1.5;margin:18px 0 22px}
+.pill-field{display:flex;align-items:center;height:48px;padding:0 18px;margin-bottom:14px;
+  background:var(--field-bg);border:1px solid var(--field-border);border-radius:999px}
+.pill-field:focus-within{border-color:var(--blue)}
+.pill-field input{flex:1;min-width:0;border:none;outline:none;background:none;font-size:15px}
+.pill-field input::placeholder{color:var(--faint)}
+.primary-btn{width:100%;height:46px;border-radius:999px;background:var(--blue-strong);
+  color:#fff;font-size:16px;font-weight:600;transition:filter .15s}
+.primary-btn:hover{filter:brightness(1.06)}
+.primary-btn:disabled{opacity:.55;cursor:default}
+.form-msg{font-size:13.5px;line-height:1.45;text-align:center;margin-bottom:10px;display:none}
+.form-msg.show{display:block}
+.form-msg.error{color:var(--danger)}
+.ghost-btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--border);
+  border-radius:999px;padding:7px 14px;font-size:13.5px;font-weight:600;background:var(--card)}
+.ghost-btn:hover{background:var(--hover)}
+.ghost-btn:disabled{opacity:.55;cursor:default}
+
+/* Panel iskeleti */
+.panel{height:100dvh;display:flex;flex-direction:column}
+.topbar{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--border);flex:none}
+.topbar .spacer{flex:1}
+.topbar .who{font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:38vw}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;padding:14px 16px 4px;flex:none}
+.stat-card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:14px 16px}
+.stat-num{font-size:26px;font-weight:700;letter-spacing:-.5px}
+.stat-label{font-size:13px;color:var(--muted);margin-top:2px}
+.columns{flex:1;min-height:0;display:grid;grid-template-columns:320px 320px 1fr;gap:0;padding:12px 16px 16px}
+.col{display:flex;flex-direction:column;min-height:0;border:1px solid var(--border);
+  background:var(--card);overflow:hidden}
+.col-users{border-radius:16px 0 0 16px;background:var(--sidebar-bg)}
+.col-chats{border-left:none}
+.col-messages{border-left:none;border-radius:0 16px 16px 0}
+.col-head{padding:12px 14px;border-bottom:1px solid var(--border);flex:none}
+.col-title{font-size:14px;font-weight:700;display:flex;align-items:center;gap:8px}
+.col-sub{font-size:12.5px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.back-btn{display:none;font-size:20px;line-height:1;padding:2px 6px 2px 0;color:var(--blue-strong)}
+.search-field{display:flex;align-items:center;height:38px;padding:0 14px;margin-top:10px;
+  background:var(--field-bg);border:1px solid var(--field-border);border-radius:999px}
+.search-field:focus-within{border-color:var(--blue)}
+.search-field input{flex:1;min-width:0;border:none;outline:none;background:none;font-size:14px}
+.search-field input::placeholder{color:var(--faint)}
+.col-body{flex:1;min-height:0;overflow-y:auto;padding:8px}
+.empty-note{color:var(--muted);font-size:13.5px;text-align:center;padding:28px 16px;line-height:1.55}
+
+/* Liste satırları */
+.row-btn{display:block;width:100%;text-align:left;border-radius:12px;padding:10px 12px}
+.row-btn:hover{background:var(--hover)}
+.row-btn.selected{background:var(--blue-soft);outline:1px solid var(--blue-soft-border)}
+.row-main{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row-meta{font-size:12px;color:var(--muted);margin-top:3px;line-height:1.5}
+.row-meta b{color:var(--text);font-weight:600}
+
+/* Mesajlar */
+.messages{flex:1;min-height:0;overflow-y:auto;padding:18px 20px}
+.msg{max-width:760px;margin:0 auto 18px}
+.msg-user{display:flex;justify-content:flex-end}
+.msg-user>div{max-width:82%;min-width:0}
+.msg-user .bubble{background:var(--user-bubble);border-radius:20px;padding:10px 16px;
+  white-space:pre-wrap;word-break:break-word;font-size:15px;line-height:1.55}
+.msg-assistant .plain{white-space:pre-wrap;word-break:break-word;font-size:15px;line-height:1.65}
+.msg-role{font-size:11.5px;font-weight:700;color:var(--muted);text-transform:uppercase;
+  letter-spacing:.4px;margin-bottom:5px}
+.msg-user .msg-role{text-align:right}
+.attach-chip{display:inline-block;font-size:12px;color:var(--muted);border:1px solid var(--border);
+  border-radius:999px;padding:2px 10px;margin-top:6px}
+details.reasoning{margin-bottom:10px;border:1px solid var(--border);border-radius:12px;padding:8px 12px}
+details.reasoning summary{cursor:pointer;font-size:13px;font-weight:600;color:var(--muted)}
+.reasoning-body{margin-top:8px;font-size:13.5px;line-height:1.6;color:var(--muted);
+  white-space:pre-wrap;word-break:break-word}
+.sources{margin-top:12px;border-top:1px solid var(--border);padding-top:10px}
+.sources-title{font-size:12.5px;font-weight:700;color:var(--muted);margin-bottom:6px}
+.sources ol{margin-left:18px;font-size:13px;line-height:1.7}
+.sources .src-meta{color:var(--muted);font-size:12px}
+
+/* Mobil: tek sütun + geri düğmesi */
+@media (max-width:900px){
+  .stats{grid-template-columns:repeat(3,1fr);gap:8px;padding:12px 12px 2px}
+  .stat-card{padding:10px 12px;min-width:0}
+  .stat-num{font-size:20px}
+  .stat-label{font-size:11px;line-height:1.35}
+  .topbar{padding:10px 12px;gap:6px}
+  .brand-name{font-size:20px}
+  .brand-tag{display:none}
+  .ghost-btn{padding:6px 10px;font-size:12.5px;white-space:nowrap}
+  .columns{grid-template-columns:1fr;padding:10px 12px 12px}
+  .col{border-radius:16px;border:1px solid var(--border)}
+  body[data-view="users"] .col-chats,body[data-view="users"] .col-messages{display:none}
+  body[data-view="chats"] .col-users,body[data-view="chats"] .col-messages{display:none}
+  body[data-view="messages"] .col-users,body[data-view="messages"] .col-chats{display:none}
+  .back-btn{display:block}
+  .topbar .who{display:none}
+  .messages{padding:14px}
+}
+</style>
+</head>
+<body data-view="users">
+
+<!-- Logo: ana sitedekiyle aynı, kendi çizimimiz -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="logo-grad" x1="0" y1="0" x2="48" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#5685FF"/>
+      <stop offset=".55" stop-color="#4D7CFE"/>
+      <stop offset="1" stop-color="#7C5CFF"/>
+    </linearGradient>
+    <symbol id="logo-mark" viewBox="0 0 48 48">
+      <rect x="2" y="2" width="44" height="44" rx="12" fill="url(#logo-grad)"/>
+      <ellipse cx="17" cy="10" rx="13" ry="7" fill="#fff" opacity=".16"/>
+      <path fill="#fff" d="M24 11c-6.6 0-12 4.7-12 10.5 0 3.3 1.7 6.2 4.3 8-.2 1.4-.8 2.9-1.7 4.1 2-.3 3.9-1 5.5-2.1 1.2.3 2.5.5 3.9.5 6.6 0 12-4.7 12-10.5S30.6 11 24 11z"/>
+      <path fill="none" stroke="#4D7CFE" stroke-width="2.6" stroke-linecap="round" d="M17.5 19.8c2.2-2.4 4.3-2.4 6.5 0s4.3 2.4 6.5 0"/>
+      <path fill="none" stroke="#7C5CFF" stroke-width="2.6" stroke-linecap="round" d="M17.5 25.4c2.2-2.4 4.3-2.4 6.5 0s4.3 2.4 6.5 0"/>
+    </symbol>
+  </defs>
+</svg>
+
+<!-- Yükleniyor -->
+<section class="center-view" id="view-loading">
+  <div class="center-box">
+    <div class="brand"><svg class="brand-mark"><use href="#logo-mark"/></svg><span class="brand-name">DeepChat</span></div>
+    <p class="center-info">Yönetici paneli yükleniyor…</p>
+  </div>
+</section>
+
+<!-- Giriş -->
+<section class="center-view" id="view-login" hidden>
+  <div class="center-box">
+    <div class="brand"><svg class="brand-mark"><use href="#logo-mark"/></svg><span class="brand-name">DeepChat</span></div>
+    <p class="center-info">Yönetici paneline giriş yap.<br>Bu sayfa yalnızca yönetici hesabına açıktır.</p>
+    <form id="login-form">
+      <div class="form-msg error" id="login-msg"></div>
+      <div class="pill-field"><input type="email" id="login-email" placeholder="E-posta adresi" autocomplete="username" required></div>
+      <div class="pill-field"><input type="password" id="login-password" placeholder="Şifre" autocomplete="current-password" required></div>
+      <button class="primary-btn" type="submit" id="login-btn">Giriş yap</button>
+    </form>
+  </div>
+</section>
+
+<!-- Admin değil -->
+<section class="center-view" id="view-denied" hidden>
+  <div class="center-box">
+    <div class="brand"><svg class="brand-mark"><use href="#logo-mark"/></svg><span class="brand-name">DeepChat</span></div>
+    <p class="center-info"><strong>Bu panel sadece yöneticiye açık.</strong><br>
+      <span id="denied-who"></span> hesabıyla giriş yaptın; bu hesabın panel yetkisi yok.</p>
+    <button class="primary-btn" id="denied-logout" type="button">Çıkış yap</button>
+  </div>
+</section>
+
+<!-- Panel -->
+<main class="panel" id="view-panel" hidden>
+  <header class="topbar">
+    <div class="brand">
+      <svg class="brand-mark"><use href="#logo-mark"/></svg>
+      <span class="brand-name">DeepChat</span>
+      <span class="brand-tag">Yönetici</span>
+    </div>
+    <div class="spacer"></div>
+    <span class="who" id="panel-who"></span>
+    <button class="ghost-btn" id="refresh-btn" type="button">↻ Yenile</button>
+    <button class="ghost-btn" id="logout-btn" type="button">Çıkış</button>
+  </header>
+
+  <section class="stats">
+    <div class="stat-card"><div class="stat-num" id="stat-users">–</div><div class="stat-label">Toplam kullanıcı</div></div>
+    <div class="stat-card"><div class="stat-num" id="stat-chats">–</div><div class="stat-label">Toplam sohbet</div></div>
+    <div class="stat-card"><div class="stat-num" id="stat-today">–</div><div class="stat-label">Bugün kullanılan mesaj hakkı</div></div>
+  </section>
+
+  <section class="columns">
+    <div class="col col-users">
+      <div class="col-head">
+        <div class="col-title">Kullanıcılar</div>
+        <div class="search-field"><input type="search" id="user-search" placeholder="Mail ara…"></div>
+      </div>
+      <div class="col-body" id="user-list"></div>
+    </div>
+
+    <div class="col col-chats">
+      <div class="col-head">
+        <div class="col-title"><button class="back-btn" data-back="users" aria-label="Geri">‹</button><span>Sohbetler</span></div>
+        <div class="col-sub" id="chats-sub">Önce bir kullanıcı seç</div>
+      </div>
+      <div class="col-body" id="chat-list"></div>
+    </div>
+
+    <div class="col col-messages">
+      <div class="col-head">
+        <div class="col-title"><button class="back-btn" data-back="chats" aria-label="Geri">‹</button><span id="messages-title">Mesajlar</span></div>
+        <div class="col-sub" id="messages-sub">Önce bir sohbet seç</div>
+      </div>
+      <div class="messages" id="message-list"></div>
+    </div>
+  </section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="config.js"></script>
+<script>
+"use strict";
+/* DeepChat yönetici paneli.
+   İstemci tarafındaki e-posta kontrolü yalnızca arayüz içindir;
+   asıl kilit supabase-admin.sql içindeki RPC kontrollerindedir. */
+const ADMIN_EMAIL = "yapayzekaatolyesi4@gmail.com";
+const CFG = window.DEEPCHAT_CONFIG || {};
+const sb = (CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY && window.supabase)
+  ? window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY)
+  : null;
+
+const $ = sel => document.querySelector(sel);
+const state = { users: [], chats: [], selectedUser: null, selectedChatId: null, search: "" };
+
+/* Tema: ana siteyle aynı tercih (deepchat_theme), yoksa sistem */
+(function applyTheme() {
+  const choice = localStorage.getItem("deepchat_theme") || "system";
+  const dark = choice === "dark" ||
+    (choice === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+})();
+
+function esc(s) {
+  return String(s == null ? "" : s)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+function fmtDate(iso) {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (isNaN(d)) return "—";
+  return d.toLocaleString("tr-TR", {
+    day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit"
+  });
+}
+function show(view) {
+  ["loading", "login", "denied", "panel"].forEach(v => {
+    $("#view-" + v).hidden = v !== view;
+  });
+}
+function setMobileView(view) { document.body.dataset.view = view; }
+
+/* ---------- veri ---------- */
+async function rpc(name, args) {
+  const { data, error } = await sb.rpc(name, args || {});
+  if (error) throw error;
+  return data || [];
+}
+
+async function loadAll(keepSelection) {
+  const btn = $("#refresh-btn");
+  btn.disabled = true;
+  try {
+    const [statsRows, users] = await Promise.all([rpc("admin_stats"), rpc("admin_users")]);
+    const stats = statsRows[0] || {};
+    $("#stat-users").textContent = stats.total_users != null ? stats.total_users : "–";
+    $("#stat-chats").textContent = stats.total_chats != null ? stats.total_chats : "–";
+    $("#stat-today").textContent = stats.today_usage != null ? stats.today_usage : "–";
+    state.users = users;
+    renderUsers();
+    if (keepSelection && state.selectedUser) {
+      const fresh = users.find(u => u.id === state.selectedUser.id);
+      if (fresh) { state.selectedUser = fresh; await loadChats(fresh, true); }
+    }
+  } catch (err) {
+    handleRpcError(err);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function loadChats(user, keepChat) {
+  $("#chats-sub").textContent = user.email || "";
+  $("#chat-list").innerHTML = '<div class="empty-note">Sohbetler yükleniyor…</div>';
+  try {
+    state.chats = await rpc("admin_chats", { p_user_id: user.id });
+    renderChats();
+    if (keepChat && state.selectedChatId) {
+      const chat = state.chats.find(c => c.id === state.selectedChatId);
+      if (chat) renderMessages(chat);
+    }
+  } catch (err) {
+    handleRpcError(err);
+  }
+}
+
+function handleRpcError(err) {
+  const msg = (err && err.message) || "";
+  if (/yöneticiye açık/i.test(msg)) { show("denied"); return; }
+  const note = /admin_(users|chats|stats)/.test(msg) || /function/i.test(msg)
+    ? "Panel fonksiyonları bulunamadı. supabase-admin.sql dosyasını Supabase SQL Editor'da bir kez çalıştır."
+    : "Veri yüklenemedi: " + msg;
+  $("#user-list").innerHTML = '<div class="empty-note">' + esc(note) + "</div>";
+}
+
+/* ---------- kullanıcı listesi ---------- */
+function renderUsers() {
+  const q = state.search.trim().toLowerCase();
+  const list = state.users.filter(u => !q || (u.email || "").toLowerCase().includes(q));
+  if (!list.length) {
+    $("#user-list").innerHTML = '<div class="empty-note">' +
+      (state.users.length ? "Aramaya uyan kullanıcı yok." : "Henüz kayıtlı kullanıcı yok.") + "</div>";
+    return;
+  }
+  $("#user-list").innerHTML = list.map(u =>
+    '<button type="button" class="row-btn' +
+      (state.selectedUser && state.selectedUser.id === u.id ? " selected" : "") +
+      '" data-user-id="' + esc(u.id) + '">' +
+      '<div class="row-main">' + esc(u.email || "(mail yok)") + "</div>" +
+      '<div class="row-meta">' +
+        "<b>" + esc(u.chat_count) + "</b> sohbet · bugün <b>" + esc(u.today_usage) + "</b> hak<br>" +
+        "Kayıt: " + esc(fmtDate(u.created_at)) + "<br>" +
+        "Son aktivite: " + esc(fmtDate(u.last_activity || u.last_sign_in_at)) +
+      "</div>" +
+    "</button>"
+  ).join("");
+  document.querySelectorAll("[data-user-id]").forEach(el => {
+    el.addEventListener("click", () => {
+      const user = state.users.find(u => u.id === el.dataset.userId);
+      if (!user) return;
+      state.selectedUser = user;
+      state.selectedChatId = null;
+      renderUsers();
+      $("#messages-title").textContent = "Mesajlar";
+      $("#messages-sub").textContent = "Önce bir sohbet seç";
+      $("#message-list").innerHTML = "";
+      setMobileView("chats");
+      loadChats(user, false);
+    });
+  });
+}
+
+/* ---------- sohbet listesi ---------- */
+function renderChats() {
+  if (!state.chats.length) {
+    $("#chat-list").innerHTML = '<div class="empty-note">Bu kullanıcının sohbeti yok.</div>';
+    return;
+  }
+  $("#chat-list").innerHTML = state.chats.map(c => {
+    const count = Array.isArray(c.messages) ? c.messages.length : 0;
+    return '<button type="button" class="row-btn' +
+      (state.selectedChatId === c.id ? " selected" : "") +
+      '" data-chat-id="' + esc(c.id) + '">' +
+      '<div class="row-main">' + esc(c.title || "(başlıksız sohbet)") + "</div>" +
+      '<div class="row-meta"><b>' + count + "</b> mesaj · " + esc(fmtDate(c.updated_at)) + "</div>" +
+    "</button>";
+  }).join("");
+  document.querySelectorAll("[data-chat-id]").forEach(el => {
+    el.addEventListener("click", () => {
+      const chat = state.chats.find(c => c.id === el.dataset.chatId);
+      if (!chat) return;
+      state.selectedChatId = chat.id;
+      renderChats();
+      renderMessages(chat);
+      setMobileView("messages");
+    });
+  });
+}
+
+/* ---------- mesajlar ---------- */
+function safeUrl(url) {
+  return /^https?:\/\//i.test(String(url || "")) ? String(url) : null;
+}
+function renderMessages(chat) {
+  $("#messages-title").textContent = chat.title || "(başlıksız sohbet)";
+  $("#messages-sub").textContent =
+    (state.selectedUser ? state.selectedUser.email + " · " : "") + fmtDate(chat.updated_at);
+  const messages = Array.isArray(chat.messages) ? chat.messages : [];
+  if (!messages.length) {
+    $("#message-list").innerHTML = '<div class="empty-note">Bu sohbette mesaj yok.</div>';
+    return;
+  }
+  $("#message-list").innerHTML = messages.map(msg => {
+    const isUser = msg.role === "user";
+    let html = '<div class="msg ' + (isUser ? "msg-user" : "msg-assistant") + '"><div>';
+    html += '<div class="msg-role">' + (isUser ? "Kullanıcı" : "DeepChat") + "</div>";
+    if (!isUser && msg.reasoning) {
+      const label = msg.reasoningSeconds
+        ? msg.reasoningSeconds + " saniye düşünüldü" : "Düşünme";
+      html += '<details class="reasoning"><summary>' + esc(label) + "</summary>" +
+        '<div class="reasoning-body">' + esc(msg.reasoning) + "</div></details>";
+    }
+    if (isUser) {
+      html += '<div class="bubble">' + esc(msg.content) + "</div>";
+      if (msg.attach) html += '<div><span class="attach-chip">📎 ' + esc(msg.attach) + "</span></div>";
+    } else {
+      html += '<div class="plain">' + esc(msg.content) + "</div>";
+      const sources = Array.isArray(msg.sources) ? msg.sources : [];
+      if (sources.length) {
+        html += '<div class="sources"><div class="sources-title">' +
+          sources.length + " web sayfası</div><ol>" +
+          sources.map(s => {
+            const url = safeUrl(s.url);
+            const title = esc(s.title || s.site || s.url || "Kaynak");
+            const meta = [s.site, s.date].filter(Boolean).map(esc).join(" · ");
+            return "<li>" + (url
+              ? '<a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' + title + "</a>"
+              : title) +
+              (meta ? ' <span class="src-meta">(' + meta + ")</span>" : "") + "</li>";
+          }).join("") +
+          "</ol></div>";
+      }
+    }
+    html += "</div></div>";
+    return html;
+  }).join("");
+  $("#message-list").scrollTop = 0;
+}
+
+/* ---------- oturum ---------- */
+async function enterWithSession(session) {
+  if (!session || !session.user) { show("login"); return; }
+  const email = (session.user.email || "").toLowerCase();
+  $("#panel-who").textContent = session.user.email || "";
+  $("#denied-who").textContent = session.user.email || "";
+  if (email !== ADMIN_EMAIL) { show("denied"); return; }
+  show("panel");
+  setMobileView("users");
+  await loadAll(false);
+}
+
+$("#login-form").addEventListener("submit", async ev => {
+  ev.preventDefault();
+  const btn = $("#login-btn"), msg = $("#login-msg");
+  btn.disabled = true;
+  msg.className = "form-msg error";
+  const { data, error } = await sb.auth.signInWithPassword({
+    email: $("#login-email").value.trim(),
+    password: $("#login-password").value
+  });
+  btn.disabled = false;
+  if (error) {
+    msg.textContent = "Giriş başarısız: e-posta veya şifre hatalı olabilir.";
+    msg.classList.add("show");
+    return;
+  }
+  enterWithSession(data.session);
+});
+
+async function logout() {
+  await sb.auth.signOut();
+  state.users = []; state.chats = [];
+  state.selectedUser = null; state.selectedChatId = null;
+  show("login");
+}
+$("#logout-btn").addEventListener("click", logout);
+$("#denied-logout").addEventListener("click", logout);
+$("#refresh-btn").addEventListener("click", () => loadAll(true));
+$("#user-search").addEventListener("input", ev => {
+  state.search = ev.target.value;
+  renderUsers();
+});
+document.querySelectorAll("[data-back]").forEach(el => {
+  el.addEventListener("click", () => setMobileView(el.dataset.back));
+});
+
+(async function init() {
+  if (!sb) {
+    show("login");
+    const msg = $("#login-msg");
+    msg.textContent = window.supabase
+      ? "Supabase yapılandırması eksik (config.js)."
+      : "Supabase kütüphanesi yüklenemedi; internet bağlantısını kontrol edip sayfayı yenile.";
+    msg.classList.add("show");
+    $("#login-btn").disabled = true;
+    return;
+  }
+  const { data } = await sb.auth.getSession();
+  enterWithSession(data.session);
+})();
+</script>
+</body>
+</html>
