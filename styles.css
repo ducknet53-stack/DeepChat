@@ -326,6 +326,72 @@ html[data-theme="dark"] .preview-tag{background:#3A3013;color:#F0D48A}
 .legal-body p{margin-bottom:12px}
 .legal-body strong{color:var(--text)}
 
+/* Düşünme bloğu + kaynaklar */
+.reasoning-block{margin-bottom:10px}
+.reasoning-head{
+  display:inline-flex;align-items:center;gap:3px;color:var(--muted);
+  font-size:14px;font-weight:600;padding:2px 0;
+}
+.reasoning-head:hover{color:var(--text)}
+.chevron{width:15px;height:15px;transition:transform .18s}
+.chevron.is-open{transform:rotate(90deg)}
+.reasoning-body{
+  color:var(--muted);font-size:14.5px;line-height:1.65;white-space:pre-wrap;
+  border-left:2px solid var(--border);padding:2px 0 2px 14px;margin:6px 0 4px 2px;
+}
+.sources-line{
+  display:inline-flex;align-items:center;gap:3px;color:var(--muted);
+  font-size:13.5px;padding:2px 0;margin-bottom:8px;
+}
+.sources-line:hover{color:var(--text)}
+.sources-pill{
+  display:inline-flex;align-items:center;gap:8px;margin-top:12px;
+  border:1px solid var(--border);border-radius:999px;padding:6px 14px 6px 10px;
+  font-size:13.5px;font-weight:500;background:var(--card);
+}
+.sources-pill:hover{background:var(--hover)}
+.sources-favicons{display:inline-flex}
+.sources-favicons .favicon{
+  width:18px;height:18px;border-radius:50%;border:2px solid var(--card);
+  margin-left:-6px;background:var(--hover);object-fit:cover;
+}
+.sources-favicons .favicon:first-child{margin-left:0}
+.favicon{width:16px;height:16px;border-radius:4px;object-fit:cover}
+sup.cite{
+  color:var(--blue-strong);font-size:11px;font-weight:700;cursor:pointer;
+  padding:0 1px;vertical-align:super;line-height:0;
+}
+sup.cite:hover{text-decoration:underline}
+
+/* Arama sonuçları modalı */
+.sources-modal{
+  position:relative;width:100%;min-width:0;max-width:600px;max-height:86dvh;
+  display:flex;flex-direction:column;background:var(--card);
+  border-radius:22px;box-shadow:0 24px 70px rgba(0,0,0,.25);overflow:hidden;
+}
+.sources-head{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:18px 20px 12px;border-bottom:1px solid var(--border);
+}
+.sources-head h2{font-size:17px}
+.sources-list{overflow-y:auto;padding:8px 10px 14px}
+.source-item{
+  display:flex;gap:14px;align-items:flex-start;color:var(--text);
+  padding:13px 12px;border-radius:14px;
+}
+a.source-item:hover{background:var(--hover)}
+.source-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.source-meta{
+  display:flex;align-items:center;gap:6px;color:var(--muted);font-size:12.5px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.source-title{font-size:15px;font-weight:600;line-height:1.4}
+.source-snippet{
+  color:var(--muted);font-size:13.5px;line-height:1.5;overflow-wrap:break-word;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+}
+.source-num{flex:none;color:var(--faint);font-size:13px;font-weight:600;padding-top:2px}
+
 .toast{
   position:fixed;bottom:26px;left:50%;transform:translateX(-50%);z-index:200;
   background:var(--tooltip-bg);color:var(--tooltip-text);font-size:14px;font-weight:500;
@@ -365,4 +431,6 @@ html[data-theme="dark"] .preview-tag{background:#3A3013;color:#F0D48A}
   .settings-body{padding:20px}
   .theme-preview{width:86px;height:60px}
   .auth-box{max-width:360px}
+  .sources-modal{max-width:calc(100vw - 16px);max-height:92dvh;border-radius:18px}
+  .modal-overlay{padding:8px}
 }

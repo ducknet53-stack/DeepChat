@@ -9,7 +9,7 @@ const sb = SUPABASE_READY ? window.supabase.createClient(CFG.SUPABASE_URL, CFG.S
 const state = {
   user: null,            // Supabase kullanıcısı
   preview: false,        // önizleme modu (kurulum yokken)
-  chats: [],             // {id,title,createdAt,messages:[{role,content,attach?,vote?}]}
+  chats: [],             // {id,title,createdAt,messages:[{role,content,attach?,vote?,reasoning?,reasoningSeconds?,sources?}]}
   activeChatId: null,
   deepThink: false,
   smartSearch: true,
@@ -286,8 +286,74 @@ function renderChatList() {
   }));
 }
 
+/* ---------- kaynaklar / atıflar ---------- */
+// Modelin bıraktığı 【3†L7-L22】 benzeri atıf işaretlerini [3] biçimine çevir,
+// numarasız köşeli işaretleri temizle.
+function cleanCitations(text) {
+  return String(text || "")
+    .replace(/【\s*(\d+)\s*†[^】]*】/g, "[$1]")
+    .replace(/【[^】]*】/g, "");
+}
+function validHttpUrl(url) {
+  try {
+    const u = new URL(url);
+    return u.protocol === "http:" || u.protocol === "https:" ? u : null;
+  } catch (e) { return null; }
+}
+function sourceSite(source) {
+  if (source.site) return source.site;
+  const u = validHttpUrl(source.url);
+  return u ? u.hostname.replace(/^www\./, "") : "";
+}
+function faviconHtml(source, cls) {
+  const u = validHttpUrl(source.url);
+  if (!u) return "";
+  const src = "https://www.google.com/s2/favicons?domain=" +
+    encodeURIComponent(u.hostname) + "&sz=64";
+  return '<img class="' + (cls || "favicon") + '" src="' + esc(src) +
+    '" alt="" loading="lazy" data-favicon>';
+}
+function bindFavicons(root) {
+  $$("[data-favicon]", root).forEach(img => {
+    img.addEventListener("error", () => { img.style.display = "none"; });
+  });
+}
+// [1] [2] atıflarını üst simge düğmeye çevir (kod bloğu ve bağlantı içindekiler hariç).
+function linkifyCitations(html, sources) {
+  if (!sources || !sources.length) return html;
+  const known = new Set(sources.map(s => Number(s.index)));
+  const holder = document.createElement("div");
+  holder.innerHTML = html;
+  const walker = document.createTreeWalker(holder, NodeFilter.SHOW_TEXT);
+  const textNodes = [];
+  while (walker.nextNode()) textNodes.push(walker.currentNode);
+  for (const node of textNodes) {
+    if (!/\[\d+\]/.test(node.nodeValue)) continue;
+    if (node.parentElement.closest("code, pre, a, sup")) continue;
+    const frag = document.createDocumentFragment();
+    let last = 0;
+    for (const m of node.nodeValue.matchAll(/\[(\d+)\]/g)) {
+      const n = Number(m[1]);
+      if (!known.has(n)) continue;
+      frag.appendChild(document.createTextNode(node.nodeValue.slice(last, m.index)));
+      const sup = document.createElement("sup");
+      sup.className = "cite";
+      sup.dataset.cite = String(n);
+      sup.title = "Kaynağı gör";
+      sup.textContent = String(n);
+      frag.appendChild(sup);
+      last = m.index + m[0].length;
+    }
+    if (!last) continue;
+    frag.appendChild(document.createTextNode(node.nodeValue.slice(last)));
+    node.parentNode.replaceChild(frag, node);
+  }
+  return holder.innerHTML;
+}
+
 /* ---------- Markdown ---------- */
-function renderMarkdown(text) {
+function renderMarkdown(text, sources) {
+  text = cleanCitations(text);
   let html;
   if (window.marked) {
     const renderer = new window.marked.Renderer();
@@ -326,6 +392,7 @@ function renderMarkdown(text) {
   if (window.DOMPurify) {
     html = window.DOMPurify.sanitize(html, { ADD_TAGS: ["button", "svg", "use"], ADD_ATTR: ["data-copy-code", "href", "class", "target", "rel"] });
   }
+  html = linkifyCitations(html, sources);
   // Önizleme etiketi: Markdown ham HTML'i kaçışladığı için yer tutucudan üretilir.
   html = html.replace(/\[\[ONIZLEME_ETIKETI\]\]/g,
     '<span class="preview-tag">Önizleme cevabı — gerçek yapay zekâ bağlı değil</span>');
@@ -354,14 +421,50 @@ function messageHtml(msg, idx, isLastAssistant) {
         actionBtn("edit", "i-edit", "Düzenle") +
       "</div></div>";
   }
+  const sources = Array.isArray(msg.sources) ? msg.sources : [];
+  const isStreamingMsg = Boolean(isLastAssistant && state.streaming);
+  let reasoningHtml = "";
+  if (msg.reasoning) {
+    const thinkingNow = isStreamingMsg && !msg.content;
+    const open = thinkingNow || msg._reasoningOpen;
+    const label = thinkingNow
+      ? "Düşünme"
+      : (msg.reasoningSeconds ? msg.reasoningSeconds + " saniye düşünüldü" : "Düşünme");
+    reasoningHtml =
+      '<div class="reasoning-block">' +
+        '<button type="button" class="reasoning-head" data-reasoning-toggle aria-expanded="' + Boolean(open) + '">' +
+          esc(label) +
+          '<svg class="chevron' + (open ? " is-open" : "") + '"><use href="#i-chevron"/></svg>' +
+        "</button>" +
+        '<div class="reasoning-body"' + (open ? "" : " hidden") + ">" + esc(msg.reasoning) + "</div>" +
+      "</div>";
+  }
+  let sourcesLine = "", sourcesPill = "";
+  if (sources.length) {
+    sourcesLine =
+      '<button type="button" class="sources-line" data-sources>' +
+        sources.length + " web sayfası bulundu" +
+        '<svg class="chevron"><use href="#i-chevron"/></svg>' +
+      "</button>";
+    sourcesPill =
+      '<button type="button" class="sources-pill" data-sources>' +
+        '<span class="sources-favicons">' +
+          sources.slice(0, 3).map(s => faviconHtml(s)).join("") +
+        "</span>" +
+        sources.length + " web sayfası" +
+      "</button>";
+  }
   const body = msg.content
-    ? renderMarkdown(msg.content)
+    ? renderMarkdown(msg.content, sources)
     : '<span class="typing-dots"><span></span><span></span><span></span></span>' +
-      (state.waitingLabel
+      (state.waitingLabel && !msg.reasoning
         ? '<span class="waiting-label">' + esc(state.waitingLabel) + "</span>"
         : "");
   return '<div class="msg-assistant" data-idx="' + idx + '">' +
+    reasoningHtml +
+    sourcesLine +
     '<div class="msg-body">' + body + "</div>" +
+    sourcesPill +
     (msg.content ? '<div class="msg-actions">' +
       actionBtn("copy", "i-copy", "Kopyala") +
       (isLastAssistant ? actionBtn("regen", "i-refresh", "Yeniden üret") : "") +
@@ -385,6 +488,7 @@ function renderMessages() {
   const lastAssistant = chat.messages.map(m => m.role).lastIndexOf("assistant");
   box.innerHTML = chat.messages.map((m, i) => messageHtml(m, i, i === lastAssistant)).join("");
   bindCodeCopy(box);
+  bindFavicons(box);
   bindMessageActions(box);
   scrollToBottom();
 }
@@ -392,14 +496,56 @@ function scrollToBottom() {
   const area = $("#scroll-area");
   area.scrollTop = area.scrollHeight;
 }
-function updateStreamingBubble(text) {
+function streamingAssistantEl() {
   const chat = activeChat();
-  if (!chat) return;
+  if (!chat) return null;
   const idx = chat.messages.length - 1;
-  const el = $('.msg-assistant[data-idx="' + idx + '"] .msg-body');
-  if (el) { el.innerHTML = renderMarkdown(text); bindCodeCopy(el); }
+  return $('.msg-assistant[data-idx="' + idx + '"]');
+}
+function updateStreamingBubble(text, msg) {
+  const root = streamingAssistantEl();
+  if (!root) return;
+  const el = $(".msg-body", root);
+  if (el) {
+    el.innerHTML = renderMarkdown(text, msg ? msg.sources : null);
+    bindCodeCopy(el);
+    bindMessageActions(el);
+  }
   scrollToBottom();
 }
+function updateStreamingReasoning(msg) {
+  let root = streamingAssistantEl();
+  if (!root) return;
+  if (!$(".reasoning-block", root)) { renderMessages(); root = streamingAssistantEl(); }
+  const body = root && $(".reasoning-body", root);
+  if (body) { body.hidden = false; body.textContent = msg.reasoning; }
+  scrollToBottom();
+}
+
+/* ---------- arama sonuçları modalı ---------- */
+function openSources(msg) {
+  const sources = (msg && Array.isArray(msg.sources)) ? msg.sources : [];
+  if (!sources.length) return;
+  const list = $("#sources-list");
+  list.innerHTML = sources.map(s => {
+    const u = validHttpUrl(s.url);
+    const site = sourceSite(s);
+    const meta = [site, s.date].filter(Boolean).join(" · ");
+    const inner =
+      '<span class="source-main">' +
+        '<span class="source-meta">' + faviconHtml(s) + esc(meta) + "</span>" +
+        '<span class="source-title">' + esc(s.title || site) + "</span>" +
+        (s.snippet ? '<span class="source-snippet">' + esc(s.snippet) + "</span>" : "") +
+      "</span>" +
+      '<span class="source-num">' + esc(String(s.index)) + "</span>";
+    return u
+      ? '<a class="source-item" href="' + esc(u.href) + '" target="_blank" rel="noopener noreferrer">' + inner + "</a>"
+      : '<div class="source-item">' + inner + "</div>";
+  }).join("");
+  bindFavicons(list);
+  $("#sources-overlay").hidden = false;
+}
+function closeSources() { $("#sources-overlay").hidden = true; }
 
 function speak(text) {
   if (!("speechSynthesis" in window)) return toast("Bu cihazda sesli okuma yok");
@@ -414,6 +560,25 @@ function speak(text) {
 }
 
 function bindMessageActions(box) {
+  $$("[data-sources], .cite", box).forEach(el => el.addEventListener("click", () => {
+    const chat = activeChat(); if (!chat) return;
+    const holder = el.closest("[data-idx]");
+    const msg = holder && chat.messages[Number(holder.dataset.idx)];
+    if (msg) openSources(msg);
+  }));
+  $$("[data-reasoning-toggle]", box).forEach(btn => btn.addEventListener("click", () => {
+    const block = btn.closest(".reasoning-block");
+    const body = block && $(".reasoning-body", block);
+    if (!body) return;
+    body.hidden = !body.hidden;
+    btn.setAttribute("aria-expanded", String(!body.hidden));
+    const chev = $(".chevron", btn);
+    if (chev) chev.classList.toggle("is-open", !body.hidden);
+    const chat = activeChat();
+    const holder = btn.closest("[data-idx]");
+    const msg = chat && holder && chat.messages[Number(holder.dataset.idx)];
+    if (msg) msg._reasoningOpen = !body.hidden;
+  }));
   $$("[data-action]", box).forEach(btn => btn.addEventListener("click", async () => {
     const chat = activeChat(); if (!chat) return;
     const idx = Number(btn.closest("[data-idx]").dataset.idx);
@@ -456,14 +621,38 @@ function previewAnswer(userText) {
 }
 
 async function streamPreview(chat, assistantMsg, userText) {
-  const full = previewAnswer(userText);
+  // Önizlemede de Derin Düşünme / Akıllı Arama görünümü denenebilsin diye
+  // açık düğmelere göre örnek düşünme metni ve örnek kaynaklar gösterilir.
+  if (state.deepThink) {
+    const started = Date.now();
+    const thought = "Önce soruyu parçalara ayırıyorum: kullanıcı ne istiyor, " +
+      "hangi bilgiler gerekli, cevap hangi sırayla verilmeli? Sonra en net " +
+      "anlatımı seçip cevabı yazıyorum.";
+    assistantMsg.reasoning = "";
+    for (const w of thought.split(/(?<=\s)/)) {
+      if (!state.streaming) break;
+      assistantMsg.reasoning += w;
+      updateStreamingReasoning(assistantMsg);
+      await new Promise(r => setTimeout(r, 30));
+    }
+    assistantMsg.reasoningSeconds = Math.max(1, Math.round((Date.now() - started) / 1000));
+  }
+  if (state.smartSearch) {
+    assistantMsg.sources = [
+      { index: 1, title: "Örnek kaynak — DeepChat önizleme", url: "https://example.com/deepchat-onizleme", snippet: "Bu, önizleme modunda gösterilen örnek bir arama sonucudur; gerçek aramada bulunan sayfalar burada listelenir.", date: "", site: "example.com" },
+      { index: 2, title: "İkinci örnek kaynak", url: "https://example.org/ikinci-kaynak", snippet: "Kaynak kartına tıklayınca ilgili sayfaya gidilir.", date: "", site: "example.org" }
+    ];
+    renderMessages();
+  }
+  let full = previewAnswer(userText);
+  if (state.smartSearch) full += " [1]";
   const words = full.split(/(?<=\s)/);
   let shown = "";
   for (const w of words) {
     if (!state.streaming) break;
     shown += w;
     assistantMsg.content = shown;
-    updateStreamingBubble(shown);
+    updateStreamingBubble(shown, assistantMsg);
     await new Promise(r => setTimeout(r, 24));
   }
   assistantMsg.content = full;
@@ -505,6 +694,14 @@ async function runAssistant(chat) {
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
     let buffer = "", text = "";
+    let reasoningStartedAt = null;
+    const finishReasoning = () => {
+      if (reasoningStartedAt && !assistantMsg.reasoningSeconds) {
+        assistantMsg.reasoningSeconds =
+          Math.max(1, Math.round((Date.now() - reasoningStartedAt) / 1000));
+      }
+    };
+    assistantMsg._finishReasoning = finishReasoning;
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
@@ -518,17 +715,33 @@ async function runAssistant(chat) {
         if (data === "[DONE]") continue;
         try {
           const json = JSON.parse(data);
+          if (json.deepchat && json.deepchat.type === "reasoning" && state.deepThink) {
+            if (!reasoningStartedAt) reasoningStartedAt = Date.now();
+            assistantMsg.reasoning = (assistantMsg.reasoning || "") + json.deepchat.text;
+            updateStreamingReasoning(assistantMsg);
+            continue;
+          }
+          if (json.deepchat && json.deepchat.type === "sources" && Array.isArray(json.deepchat.items)) {
+            const existing = new Set((assistantMsg.sources || []).map(s => s.url));
+            assistantMsg.sources = (assistantMsg.sources || []).concat(
+              json.deepchat.items.filter(s => s && s.url && !existing.has(s.url))
+            );
+            renderMessages();
+            continue;
+          }
           const delta = json.choices && json.choices[0] && json.choices[0].delta;
           if (delta && delta.content) {
+            finishReasoning();
             text += delta.content;
             assistantMsg.content = text;
-            updateStreamingBubble(text);
+            updateStreamingBubble(text, assistantMsg);
           }
         } catch (e) { /* yarım satır */ }
       }
     }
+    finishReasoning();
     if (!text) throw Object.assign(new Error("Boş cevap geldi"), { code: "empty" });
-    assistantMsg.content = text;
+    assistantMsg.content = cleanCitations(text);
   } catch (err) {
     if (err.name === "AbortError") {
       assistantMsg.content = assistantMsg.content || "Cevap durduruldu.";
@@ -539,6 +752,10 @@ async function runAssistant(chat) {
       assistantMsg.content = "Üzgünüm, cevap üretilemedi. " + err.message;
     }
   } finally {
+    if (assistantMsg._finishReasoning) assistantMsg._finishReasoning();
+    delete assistantMsg._finishReasoning;
+    assistantMsg._reasoningOpen = false;
+    if (assistantMsg.content) assistantMsg.content = cleanCitations(assistantMsg.content);
     state.streaming = false;
     state.waitingLabel = "";
     state.abort = null;
@@ -624,7 +841,7 @@ const LEGAL = {
   },
   help: {
     title: "Yardım ve geri bildirim",
-    body: "<p>DeepChat v1: kayıt ol, sor sorunu yaz, cevabı akış hâlinde al. <strong>Derin Düşünme</strong> karmaşık problemlerde daha uzun düşünür; <strong>Akıllı Arama</strong> güncel bilgi gerektiğinde web'de arar ve kaynakları cevabın sonunda listeler.</p>" +
+    body: "<p>DeepChat v1: kayıt ol, sor sorunu yaz, cevabı akış hâlinde al. <strong>Derin Düşünme</strong> açıkken düşünme süreci cevabın üstünde canlı görünür, bitince katlanır. <strong>Akıllı Arama</strong> güncel bilgi gerektiğinde web'de arar; bulunan sayfalar cevabın üstünde ve altında gösterilir, tıklayınca kaynak listesi açılır.</p>" +
       "<p>Geri bildirim için site sahibine ulaşın. Önizleme modunda gerçek kayıt ve yapay zekâ cevabı çalışmaz; kurulum tamamlanınca ikisi de aktifleşir.</p>"
   }
 };
@@ -662,6 +879,10 @@ function bindEvents() {
   $("#legal-close").addEventListener("click", () => { $("#legal-overlay").hidden = true; });
   $("#legal-overlay").addEventListener("click", ev => {
     if (ev.target === ev.currentTarget) ev.currentTarget.hidden = true;
+  });
+  $("#sources-close").addEventListener("click", closeSources);
+  $("#sources-overlay").addEventListener("click", ev => {
+    if (ev.target === ev.currentTarget) closeSources();
   });
 
   // sohbet
@@ -791,7 +1012,7 @@ function bindEvents() {
   });
   document.addEventListener("keydown", ev => {
     if (ev.key === "Escape") {
-      closeSettings(); closeDrawer();
+      closeSettings(); closeDrawer(); closeSources();
       $("#legal-overlay").hidden = true;
       $("#profile-menu").hidden = true;
     }
@@ -801,10 +1022,20 @@ function bindEvents() {
 /* ---------- örnek veri (ekran görüntüsü / tanıtım) ---------- */
 function seedDemoChat() {
   const chat = {
-    id: uid(), title: "Python faktöriyel fonksiyonu", createdAt: Date.now(),
+    id: uid(), title: "Bugün İstanbul'da hava nasıl?", createdAt: Date.now(),
     messages: [
-      { role: "user", content: "Python'da faktöriyel hesaplayan bir fonksiyon yazar mısın?" },
-      { role: "assistant", content: previewAnswer("python kod fonksiyon") }
+      { role: "user", content: "Bugün İstanbul'da hava nasıl? Kaynaklarıyla söyle." },
+      {
+        role: "assistant",
+        reasoning: "Kullanıcı güncel hava durumu istiyor; bu bilgi değişken olduğu için web'de arama yapmalıyım. Bulduğum sonuçları karşılaştırıp sıcaklık ve yağış durumunu özetleyeceğim, kaynakları da numarayla belirteceğim.",
+        reasoningSeconds: 6,
+        sources: [
+          { index: 1, title: "İstanbul Hava Durumu — 15 Günlük Tahmin", url: "https://www.mynet.com/hava-durumu/istanbul-hava-durumu-haftalik.html", snippet: "İstanbul'da bugün parçalı bulutlu, sıcaklık 8°C civarında. En yüksek 9°C, en düşük 5°C bekleniyor.", date: "26 Aralık 2026", site: "mynet.com" },
+          { index: 2, title: "İstanbul için saatlik hava tahmini", url: "https://www.mgm.gov.tr/tahmin/il-ve-ilceler.aspx?il=Istanbul", snippet: "Rüzgâr kuzeyden hafif esecek, yağış olasılığı düşük.", date: "26 Aralık 2026", site: "mgm.gov.tr" },
+          { index: 3, title: "Hafta sonu hava durumu", url: "https://example.com/hafta-sonu-hava", snippet: "Hafta sonu sıcaklıkların birkaç derece artması bekleniyor.", date: "", site: "example.com" }
+        ],
+        content: "İstanbul'da bugün parçalı bulutlu, sıcaklık **8°C** civarında; en yüksek 9°C, en düşük 5°C bekleniyor [1]. Rüzgâr kuzeyden hafif esiyor, yağış olasılığı düşük [2]. Dışarı çıkarken kalın bir mont yeterli olur."
+      }
     ]
   };
   state.chats = [chat];
@@ -832,6 +1063,10 @@ async function init() {
     showChat();
     if (screen === "ayarlar") openSettings();
     if (params.get("cekmece") === "1") openDrawer();
+    // Ekran görüntüsü / tanıtım: ?dusunme=acik düşünmeyi açar, ?kaynak=1 modalı açar
+    const demoMsg = activeChat() && [...activeChat().messages].reverse().find(m => m.role === "assistant");
+    if (demoMsg && params.get("dusunme") === "acik") { demoMsg._reasoningOpen = true; renderMessages(); }
+    if (demoMsg && params.get("kaynak") === "1") openSources(demoMsg);
     return;
   }
 
