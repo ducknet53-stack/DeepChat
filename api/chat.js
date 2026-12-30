@@ -1,15 +1,21 @@
 // DeepChat — Vercel serverless fonksiyonu: Groq'a streaming proxy.
 // GROQ_API_KEY sadece sunucu ortam değişkeninden okunur, frontend'e asla gönderilmez.
-// Kimlik + kota: istekte Authorization: Bearer <Supabase access token>
-// zorunludur; token Supabase Auth ile doğrulanır, sonra kişi başı günlük
-// limit increment_usage RPC'siyle sayılır (normal mesaj 1, Akıllı Arama 2,
-// limit varsayılan 40). RPC/tablo yoksa (supabase-usage.sql çalıştırılmamışsa)
-// hata loglanır ve istek devam eder (fail-open).
+// Kimlik + kota: girişli istekte Authorization: Bearer <Supabase access
+// token> gönderilir; token Supabase Auth ile doğrulanır, sonra kişi başı
+// günlük limit increment_usage RPC'siyle sayılır (normal mesaj 1, Akıllı
+// Arama 2, limit varsayılan 40). RPC/tablo yoksa (supabase-usage.sql
+// çalıştırılmamışsa) hata loglanır ve istek devam eder (fail-open).
+// Kayıtsız deneme: gövdede guest:true gelen ve geçerli tokenı olmayan
+// istek misafir sayılır; istemci 3 mesajla sınırlar, sunucu da IP başına
+// günlük limit (GUEST_DAILY_LIMIT, varsayılan 20 hak; arama 2 hak) ve
+// dakikalık hız sınırı uygular. Sayaç bellek içidir: serverless örnek
+// yenilenince sıfırlanır, yani sert bir duvar değil kötüye kullanım frenidir.
 // Ortam değişkenleri:
 //   GROQ_API_KEY          (zorunlu)
 //   SUPABASE_URL / SUPABASE_ANON_KEY (isteğe bağlı; boşsa config.js'deki
 //                          herkese açık değerler kullanılır, service key yok)
 //   DAILY_LIMIT           (isteğe bağlı, varsayılan 40)
+//   GUEST_DAILY_LIMIT     (isteğe bağlı, varsayılan 20; IP başına misafir hakkı)
 //   GROQ_MODEL            (varsayılan: qwen/qwen3.8-27b)
 //   GROQ_REASONING_MODEL  (Derin Düşünme açıkken; boşsa GROQ_MODEL kullanılır)
 //   GROQ_SEARCH_MODEL     (Akıllı Arama açıkken; varsayılan: openai/gpt-oss-120b,
@@ -100,6 +106,43 @@ async function incrementUsage(token, cost, limit) {
   return { allowed: row.allowed, used: Number(row.used) || 0 };
 }
 
+/* ---------- misafir (kayıtsız deneme) sınırı ---------- */
+// IP başına günlük hak + dakikalık hız sınırı, bellek içi Map ile.
+// Serverless'ta örnek başına ayrı sayaç olur ve soğuk başlangıçta
+// sıfırlanır; amaç kotayı koruyan basit bir fren, kesin muhasebe değil.
+const guestUsage = new Map(); // "ip|gün" -> {used, hits:[zaman...]}
+function clientIp(req) {
+  const fwd = req.headers && (req.headers["x-forwarded-for"] || req.headers["X-Forwarded-For"]);
+  if (fwd) return String(fwd).split(",")[0].trim() || "bilinmiyor";
+  const real = req.headers && (req.headers["x-real-ip"] || req.headers["X-Real-IP"]);
+  if (real) return String(real).trim();
+  return (req.socket && req.socket.remoteAddress) || "bilinmiyor";
+}
+function istanbulDay(now) {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Istanbul", year: "numeric", month: "2-digit", day: "2-digit"
+  }).format(now || new Date());
+}
+// true: izin var (hak düşüldü), false: limit doldu.
+function consumeGuestAllowance(req, cost, nowMs) {
+  const limit = Math.max(1, parseInt(process.env.GUEST_DAILY_LIMIT, 10) || 20);
+  const now = nowMs || Date.now();
+  const key = clientIp(req) + "|" + istanbulDay(new Date(now));
+  // Eski günlerin kayıtlarını ara sıra temizle (Map şişmesin).
+  if (guestUsage.size > 5000) {
+    const today = istanbulDay(new Date(now));
+    for (const k of guestUsage.keys()) if (!k.endsWith("|" + today)) guestUsage.delete(k);
+  }
+  let entry = guestUsage.get(key);
+  if (!entry) { entry = { used: 0, hits: [] }; guestUsage.set(key, entry); }
+  entry.hits = entry.hits.filter(t => now - t < 60000);
+  if (entry.hits.length >= 5) return false;          // dakikada en fazla 5 istek
+  if (entry.used + cost > limit) return false;       // günlük hak doldu
+  entry.used += cost;
+  entry.hits.push(now);
+  return true;
+}
+
 function sendJson(res, status, obj) {
   res.statusCode = status;
   res.setHeader("Content-Type", "application/json; charset=utf-8");
@@ -181,16 +224,20 @@ module.exports = async function handler(req, res) {
     ? SYSTEM_PROMPT + " " + SEARCH_PROMPT_EXTRA
     : SYSTEM_PROMPT;
   const messages = [{ role: "system", content: systemPrompt }];
-  for (const m of incoming.slice(-40)) {
+  // Misafir isteği daha dar tutulur (kota koruma): son 10 mesaj, 4000 karakter.
+  const guestShaped = body.guest === true && !bearerToken(req);
+  for (const m of incoming.slice(guestShaped ? -10 : -40)) {
     if (!m || (m.role !== "user" && m.role !== "assistant")) continue;
-    const content = String(m.content || "").slice(0, 12000);
+    const content = String(m.content || "").slice(0, guestShaped ? 4000 : 12000);
     if (content) messages.push({ role: m.role, content });
   }
   if (messages.length === 1) {
     return sendJson(res, 400, { error: "Mesaj bulunamadı, bir şeyler yazıp tekrar dene." });
   }
 
-  // Kimlik doğrulama: giriş yapmamış istek yapay zekâyı kullanamaz.
+  // Kimlik doğrulama: geçerli token = girişli kullanıcı. Token yoksa
+  // yalnızca gövdede guest:true işaretli istek, misafir sınırlarıyla
+  // kabul edilir (kayıtsız deneme); diğerleri 401 alır.
   const token = bearerToken(req);
   let user = null;
   try {
@@ -198,26 +245,37 @@ module.exports = async function handler(req, res) {
   } catch (err) {
     user = null;
   }
-  if (!user) {
+  const isGuest = !user && body.guest === true;
+  if (!user && !isGuest) {
     return sendJson(res, 401, {
       code: "unauthorized",
       error: "Devam etmek için giriş yapmalısın. Oturumun dolmuş olabilir, tekrar giriş yapıp dene."
     });
   }
 
-  // Kişi başı günlük limit (kota koruma). Akıllı Arama daha pahalı: 2 hak.
-  const dailyLimit = Math.max(1, parseInt(process.env.DAILY_LIMIT, 10) || 40);
-  try {
-    const usage = await incrementUsage(token, smartSearch ? 2 : 1, dailyLimit);
-    if (usage && !usage.allowed) {
+  if (isGuest) {
+    // IP başına günlük hak (arama 2 hak) + dakikalık hız sınırı.
+    if (!consumeGuestAllowance(req, smartSearch ? 2 : 1)) {
       return sendJson(res, 429, {
-        code: "daily_limit",
-        error: "Günlük mesaj hakkın doldu (" + dailyLimit + "). Yarın tekrar gel!"
+        code: "guest_limit",
+        error: "Misafir deneme hakkın doldu. Devam etmek için ücretsiz kayıt ol — her gün 40 mesaj hakkın olur."
       });
     }
-  } catch (err) {
-    // supabase-usage.sql henüz çalıştırılmamış olabilir; site kilitlenmesin.
-    console.error("DeepChat kullanım limiti uygulanamadı (fail-open):", err && err.message);
+  } else {
+    // Kişi başı günlük limit (kota koruma). Akıllı Arama daha pahalı: 2 hak.
+    const dailyLimit = Math.max(1, parseInt(process.env.DAILY_LIMIT, 10) || 40);
+    try {
+      const usage = await incrementUsage(token, smartSearch ? 2 : 1, dailyLimit);
+      if (usage && !usage.allowed) {
+        return sendJson(res, 429, {
+          code: "daily_limit",
+          error: "Günlük mesaj hakkın doldu (" + dailyLimit + "). Yarın tekrar gel!"
+        });
+      }
+    } catch (err) {
+      // supabase-usage.sql henüz çalıştırılmamış olabilir; site kilitlenmesin.
+      console.error("DeepChat kullanım limiti uygulanamadı (fail-open):", err && err.message);
+    }
   }
 
   const baseModel = process.env.GROQ_MODEL || "qwen/qwen3.8-27b";
@@ -237,7 +295,9 @@ module.exports = async function handler(req, res) {
   // Uzun kod cevapları varsayılan sınırda satır ortasında kesiliyordu:
   // açıkça yüksek bir sınır iste. Model parametreyi desteklemezse 400
   // fallback zincirinin son halkası parametresiz dener.
-  const maxCompletionTokens = Math.max(256, parseInt(process.env.GROQ_MAX_TOKENS, 10) || 8192);
+  const maxCompletionTokens = isGuest
+    ? 2048
+    : Math.max(256, parseInt(process.env.GROQ_MAX_TOKENS, 10) || 8192);
 
   async function callGroq(variant, callMessages, withTools) {
     const payload = { model, messages: callMessages, stream: true, temperature: 0.7 };
@@ -376,7 +436,7 @@ module.exports = async function handler(req, res) {
     // En fazla 3 devam; arama aracı devam isteklerinde gönderilmez
     // (kaynaklar ilk parçadan zaten iletildi), düşünme metni de devam
     // parçalarından iletilmez (düşünme bloğu bozulmasın).
-    for (let attempt = 0; segment.finishReason === "length" && attempt < 3; attempt++) {
+    for (let attempt = 0; segment.finishReason === "length" && attempt < (isGuest ? 1 : 3); attempt++) {
       const continueMessages = messages.slice();
       if (answerSoFar) continueMessages.push({ role: "assistant", content: answerSoFar });
       continueMessages.push({
@@ -409,4 +469,4 @@ module.exports = async function handler(req, res) {
 };
 
 // Birim testi için
-module.exports._test = { extractSourceItems, bearerToken, verifyUser, incrementUsage };
+module.exports._test = { extractSourceItems, bearerToken, verifyUser, incrementUsage, consumeGuestAllowance, clientIp, guestUsage };
