@@ -9,6 +9,7 @@ const sb = SUPABASE_READY ? window.supabase.createClient(CFG.SUPABASE_URL, CFG.S
 const state = {
   user: null,            // Supabase kullanıcısı
   preview: false,        // önizleme modu (kurulum yokken)
+  guest: false,          // kayıtsız deneme (3 mesaj, sonra kayıt istenir)
   chats: [],             // {id,title,createdAt,messages:[{role,content,attach?,vote?,reasoning?,reasoningSeconds?,sources?}]}
   activeChatId: null,
   deepThink: false,
@@ -80,13 +81,59 @@ function showAuth(which) {
   $("#login-form").hidden = which !== "login";
   $("#setup-note").hidden = SUPABASE_READY;
 }
+/* ---------- kayıtsız deneme (misafir) ---------- */
+const GUEST_LIMIT = 3;
+const GUEST_KEY = "deepchat_guest_used_v1";
+function guestUsed() {
+  const n = parseInt(localStorage.getItem(GUEST_KEY), 10);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+function guestRemaining() { return Math.max(0, GUEST_LIMIT - guestUsed()); }
+function setGuestUsed(n) {
+  try { localStorage.setItem(GUEST_KEY, String(Math.max(0, n))); } catch (e) { /* kota */ }
+  updateGuestBadge();
+}
+function updateGuestBadge() {
+  const badge = $("#preview-badge");
+  if (!badge) return;
+  if (state.guest) {
+    badge.hidden = false;
+    badge.textContent = guestRemaining() > 0
+      ? "Misafir — " + guestRemaining() + " mesaj hakkın kaldı"
+      : "Misafir hakkın doldu — kayıt ol";
+  } else if (state.preview) {
+    badge.hidden = false;
+    badge.textContent = "Önizleme modu";
+  } else {
+    badge.hidden = true;
+  }
+}
+function enterGuest() {
+  state.guest = true;
+  state.preview = false;
+  state.user = null;
+  state.activeChatId = null;
+  loadChats();
+  showChat();
+  if (guestRemaining() > 0) {
+    toast("Kayıtsız deniyorsun — " + guestRemaining() + " mesaj hakkın var, sonra kayıt olman gerekir");
+  }
+}
+function askRegister() {
+  toast("Misafir mesaj hakkın doldu. Devam etmek için ücretsiz kayıt ol — günde 40 mesaj senin olur");
+  showAuth("signup");
+}
+
 function showChat() {
   $("#auth-view").hidden = true;
   $("#chat-view").hidden = false;
-  $("#preview-badge").hidden = !state.preview;
+  updateGuestBadge();
   const email = state.user ? state.user.email : "onizleme@deepchat";
-  $("#profile-mail").textContent = state.preview ? "Önizleme kullanıcısı" : maskEmail(email);
-  $("#profile-avatar").textContent = (email || "D").charAt(0).toUpperCase();
+  $("#profile-mail").textContent = state.guest ? "Misafir kullanıcı"
+    : state.preview ? "Önizleme kullanıcısı" : maskEmail(email);
+  $("#profile-avatar").textContent = state.guest ? "M" : (email || "D").charAt(0).toUpperCase();
+  const logoutBtn = document.querySelector('#profile-menu button[data-menu="logout"]');
+  if (logoutBtn) logoutBtn.textContent = state.guest ? "Kayıt ol / Giriş yap" : "Oturumu kapat";
   renderChatList();
   renderMessages();
   $("#composer-input").focus();
@@ -96,6 +143,7 @@ function showChat() {
 function enterChat(user) {
   state.user = user;
   state.preview = false;
+  state.guest = false;
   state.activeChatId = null;
   loadChats();
   showChat();
@@ -224,6 +272,12 @@ async function handleForgot(ev) {
 }
 
 async function logout() {
+  if (state.guest) {
+    // Misafir sohbetleri yerel kalır; kayıt/giriş sonrası hesaba taşınır.
+    state.guest = false;
+    showAuth("signup");
+    return;
+  }
   // Bekleyen senkronu gönder; başarılıysa bu kullanıcının yerel önbelleğini
   // temizle ki aynı cihazda başka hesap önceki sohbetleri görmesin.
   const userId = state.user && state.user.id;
@@ -919,25 +973,34 @@ async function runAssistant(chat) {
   const payload = {
     messages: chat.messages.slice(0, -1).map(m => ({ role: m.role, content: m.content })),
     deepThink: state.deepThink,
-    smartSearch: state.smartSearch
+    smartSearch: state.smartSearch,
+    guest: state.guest
   };
+  let guestCounted = false;
   try {
     // Önizleme modunda gerçek API çağrılmaz (etiketli örnek cevap);
     // girişli kullanıcıda oturum tokenı gönderilir, API kimliği ve
-    // günlük limiti bununla doğrular.
+    // günlük limiti bununla doğrular. Misafir token göndermez; hakkı
+    // burada sayılır, sunucu da IP başına ayrıca sınırlar.
+    if (state.guest) {
+      if (guestRemaining() <= 0) {
+        throw Object.assign(new Error("guest-limit"), { code: "guest-limit" });
+      }
+      setGuestUsed(guestUsed() + 1);
+      guestCounted = true;
+    }
     let accessToken = "";
     if (sb && state.user && !state.preview) {
       const { data } = await sb.auth.getSession();
       accessToken = (data && data.session && data.session.access_token) || "";
     }
-    if (!accessToken) throw Object.assign(new Error("no-api"), { code: "no-api" });
+    if (!accessToken && !state.guest) throw Object.assign(new Error("no-api"), { code: "no-api" });
     state.abort = new AbortController();
+    const headers = { "Content-Type": "application/json" };
+    if (accessToken) headers["Authorization"] = "Bearer " + accessToken;
     const res = await fetch("/api/chat", {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": "Bearer " + accessToken
-      },
+      headers,
       body: JSON.stringify(payload),
       signal: state.abort.signal
     });
@@ -999,8 +1062,13 @@ async function runAssistant(chat) {
     if (!text) throw Object.assign(new Error("Boş cevap geldi"), { code: "empty" });
     assistantMsg.content = cleanCitations(text);
   } catch (err) {
+    // Cevap üretilemediyse misafir hakkı iade edilir (durdurma hariç).
+    if (guestCounted && err.name !== "AbortError") setGuestUsed(guestUsed() - 1);
     if (err.name === "AbortError") {
       assistantMsg.content = assistantMsg.content || "Cevap durduruldu.";
+    } else if (err.code === "guest-limit" || err.code === "guest_limit") {
+      assistantMsg.content = "Misafir mesaj hakkın doldu. Devam etmek için ücretsiz kayıt ol — her gün 40 mesaj hakkın olur.";
+      askRegister();
     } else if (state.preview && (err.code === "no-api" || err instanceof TypeError)) {
       // Yerel önizleme: /api/chat yok. Açıkça etiketli örnek cevap.
       await streamPreview(chat, assistantMsg, lastUser ? lastUser.content : "");
@@ -1019,6 +1087,10 @@ async function runAssistant(chat) {
     state.streaming = false;
     state.waitingLabel = "";
     state.abort = null;
+    updateGuestBadge();
+    if (state.guest && guestCounted && guestRemaining() <= 0 && assistantMsg.content) {
+      toast("Son misafir mesajını kullandın. Devam etmek için ücretsiz kayıt ol — günde 40 mesaj senin olur");
+    }
     saveChats();
     renderMessages();
     updateSendBtn();
@@ -1029,6 +1101,7 @@ function sendMessage() {
   const input = $("#composer-input");
   const text = input.value.trim();
   if (!text || state.streaming) return;
+  if (state.guest && guestRemaining() <= 0) { askRegister(); return; }
   const chat = ensureChat(text);
   chat.messages.push({ role: "user", content: text, attach: state.attachName || undefined });
   input.value = "";
@@ -1072,11 +1145,14 @@ function openDrawer() {
 /* ---------- ayarlar ---------- */
 function openSettings() {
   const email = state.user ? state.user.email : null;
-  const name = state.preview ? "Önizleme kullanıcısı"
+  const name = state.guest ? "Misafir kullanıcı"
+    : state.preview ? "Önizleme kullanıcısı"
     : (state.user && state.user.user_metadata && state.user.user_metadata.name) || "DeepChat kullanıcısı";
   $("#settings-name").textContent = name;
   $("#settings-name-2").textContent = name;
-  $("#settings-mail").textContent = email ? maskEmail(email) : "Önizleme modu — hesap bağlı değil";
+  $("#settings-mail").textContent = email ? maskEmail(email)
+    : state.guest ? "Misafir — kayıt olursan sohbetlerin hesabına taşınır"
+    : "Önizleme modu — hesap bağlı değil";
   $("#settings-mail-2").textContent = email ? maskEmail(email) : "—";
   $("#settings-avatar").textContent = (email || "D").charAt(0).toUpperCase();
   $("#lang-select").value = localStorage.getItem("deepchat_lang") || "system";
@@ -1121,10 +1197,11 @@ function bindEvents() {
   $("#login-form").addEventListener("submit", handleLogin);
   $("#send-code-btn").addEventListener("click", sendCode);
   $("#forgot-link").addEventListener("click", handleForgot);
-  $("#preview-enter").addEventListener("click", () => {
-    state.preview = true; state.user = null;
-    showChat();
-    toast("Önizleme modundasın — gerçek kayıt ve yapay zekâ bağlı değil");
+  const previewBtn = $("#preview-enter");
+  previewBtn.textContent = "Kayıtsız dene — 3 mesaj ücretsiz";
+  previewBtn.addEventListener("click", () => {
+    if (guestRemaining() <= 0) { askRegister(); return; }
+    enterGuest();
   });
   $$("[data-eye]").forEach(btn => btn.addEventListener("click", () => {
     const input = document.getElementById(btn.dataset.eye);
@@ -1353,9 +1430,12 @@ async function init() {
       }
     });
   }
-  showAuth("signup");
+  // Kayıtsız gelen önce denesin: 3 mesaj misafir hakkı, sonra kayıt istenir.
+  // Hakkı bitmiş misafir doğrudan kayıt ekranını görür.
+  if (guestRemaining() > 0) enterGuest();
+  else showAuth("signup");
 }
 if (typeof document !== "undefined") document.addEventListener("DOMContentLoaded", init);
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { chatToRow, rowToChat, mergeChats, fetchRemoteChats, pushChats, deleteRemoteChats, normalizeChatIds, loadChats, saveChats, state, chatsKey, CHATS_KEY };
+  module.exports = { chatToRow, rowToChat, mergeChats, fetchRemoteChats, pushChats, deleteRemoteChats, normalizeChatIds, loadChats, saveChats, state, chatsKey, CHATS_KEY, guestUsed, guestRemaining, GUEST_LIMIT };
 }
