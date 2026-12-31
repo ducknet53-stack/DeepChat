@@ -472,3 +472,50 @@ a.source-item:hover{background:var(--hover)}
 .moved-logo{width:72px;height:72px;display:block;margin:6px auto 14px}
 .moved-stay{display:block;margin:12px auto 0;background:none;border:none;color:var(--muted);font-size:14px;cursor:pointer;padding:6px 10px}
 .moved-stay:hover{color:var(--text);text-decoration:underline}
+
+/* ===== Yılbaşı karşılaması: gece göğü + logonun arkasında havai fişek ===== */
+.newyear-overlay{
+  position:fixed;inset:0;z-index:300;overflow:hidden;cursor:pointer;
+  background:radial-gradient(120% 90% at 50% 38%,#1B2A5E 0%,#101736 46%,#070B22 100%);
+  opacity:1;transition:opacity .55s ease;
+}
+.newyear-overlay.is-leaving{opacity:0;pointer-events:none}
+#newyear-canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.newyear-center{
+  position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:14px;padding:24px;text-align:center;pointer-events:none;
+  animation:newyear-pop .7s cubic-bezier(.2,1.4,.4,1) both;
+}
+.newyear-logo{
+  width:112px;height:112px;border-radius:28px;
+  filter:drop-shadow(0 0 26px rgba(120,150,255,.75)) drop-shadow(0 14px 34px rgba(0,0,0,.5));
+  animation:newyear-float 2.6s ease-in-out infinite;
+}
+.newyear-title{
+  font-size:clamp(36px,9vw,54px);font-weight:800;letter-spacing:.01em;line-height:1.1;
+  background:linear-gradient(92deg,#FFE9A8,#FFD166 38%,#FFF6DE 55%,#FFB35C);
+  -webkit-background-clip:text;background-clip:text;color:transparent;
+  filter:drop-shadow(0 3px 14px rgba(255,190,80,.35));
+}
+.newyear-sub{color:rgba(235,240,255,.86);font-size:clamp(14px,4vw,17px);font-weight:500;text-shadow:0 2px 10px rgba(0,0,0,.6)}
+.newyear-close{
+  position:absolute;top:calc(14px + env(safe-area-inset-top));right:calc(14px + env(safe-area-inset-right));
+  width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+  background:rgba(255,255,255,.14);color:#fff;border:1px solid rgba(255,255,255,.28);
+  -webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);
+}
+.newyear-close svg{width:18px;height:18px}
+.newyear-close:hover{background:rgba(255,255,255,.26)}
+.newyear-hint{
+  position:absolute;left:0;right:0;bottom:calc(22px + env(safe-area-inset-bottom));
+  text-align:center;color:rgba(220,228,255,.62);font-size:13px;pointer-events:none;
+  animation:newyear-hint 1.8s ease-in-out infinite;
+}
+@keyframes newyear-pop{from{opacity:0;transform:scale(.82) translateY(16px)}to{opacity:1;transform:none}}
+@keyframes newyear-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
+@keyframes newyear-hint{0%,100%{opacity:.45}50%{opacity:.95}}
+@media (max-width:760px){.newyear-logo{width:92px;height:92px;border-radius:23px}}
+@media (prefers-reduced-motion:reduce){
+  .newyear-center,.newyear-logo,.newyear-hint{animation:none}
+  .newyear-overlay{transition:none}
+}

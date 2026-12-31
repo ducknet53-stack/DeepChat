@@ -1392,8 +1392,131 @@ function seedDemoChat() {
   state.activeChatId = chat.id;
 }
 
+/* ---------- yılbaşı karşılaması: logonun arkasında havai fişek ---------- */
+// 30 Aralık – 3 Ocak arasında, oturumda bir kez gösterilir (?yilbasi=1 ile her zaman).
+function isNewYearPeriod(d) {
+  const m = d.getMonth(), day = d.getDate();
+  return (m === 11 && day >= 30) || (m === 0 && day <= 3);
+}
+function initNewYear() {
+  const overlay = $("#newyear-overlay");
+  if (!overlay) return;
+  const forced = new URLSearchParams(location.search).get("yilbasi") === "1";
+  if (!forced && !isNewYearPeriod(new Date())) return;
+  try {
+    if (!forced && sessionStorage.getItem("deepchat_newyear_seen")) return;
+    sessionStorage.setItem("deepchat_newyear_seen", "1");
+  } catch (e) { /* depolama kapalıysa yine göster */ }
+
+  overlay.hidden = false;
+  const canvas = $("#newyear-canvas");
+  const ctx = canvas.getContext("2d");
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const COLORS = ["#FFD166", "#FF6B9D", "#6E9BFF", "#9D7BFF", "#2EE6A8", "#FF8A5B", "#FFF3D6"];
+  let W = 0, H = 0, raf = 0, last = 0, nextLaunch = 0, closed = false;
+  const rockets = [], sparks = [];
+  // Mobilde kasmaması için: DPR ve parçacık sayısı sınırlı.
+  const maxSparks = () => Math.min(320, Math.max(120, Math.floor(W * H / 2600)));
+
+  function resize() {
+    W = window.innerWidth; H = window.innerHeight;
+    const dpr = Math.min(window.devicePixelRatio || 1, W < 760 ? 1.25 : 1.5);
+    canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  function launch(now) {
+    if (sparks.length > maxSparks()) return;
+    rockets.push({
+      x: W * (0.14 + Math.random() * 0.72), y: H + 6,
+      vx: (Math.random() - 0.5) * 1.1,
+      vy: -(H * 0.011 + Math.random() * H * 0.004),
+      targetY: H * (0.14 + Math.random() * 0.34),
+      color: COLORS[Math.floor(Math.random() * COLORS.length)]
+    });
+    nextLaunch = now + 420 + Math.random() * 420;
+  }
+  function explode(r) {
+    const n = 42 + Math.floor(Math.random() * 26);
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + Math.random() * 0.14;
+      const sp = 1.4 + Math.random() * 3.4;
+      sparks.push({
+        x: r.x, y: r.y, px: r.x, py: r.y,
+        vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+        life: 1, decay: 0.008 + Math.random() * 0.009,
+        size: 1.5 + Math.random() * 1.3,
+        color: Math.random() < 0.16 ? "#FFFFFF" : r.color
+      });
+    }
+  }
+  function frame(now) {
+    if (closed) return;
+    const step = Math.min(32, now - last || 16.7) / 16.7;
+    last = now;
+    if (now >= nextLaunch) launch(now);
+    ctx.clearRect(0, 0, W, H);
+    ctx.globalCompositeOperation = "lighter";
+    ctx.lineCap = "round";
+    for (let i = rockets.length - 1; i >= 0; i--) {
+      const r = rockets[i];
+      r.x += r.vx * step; r.y += r.vy * step; r.vy += 0.045 * step;
+      ctx.strokeStyle = r.color; ctx.globalAlpha = 0.9; ctx.lineWidth = 2.4;
+      ctx.beginPath(); ctx.moveTo(r.x, r.y + 13); ctx.lineTo(r.x, r.y); ctx.stroke();
+      if (r.y <= r.targetY || r.vy > -1.2) { explode(r); rockets.splice(i, 1); }
+    }
+    for (let i = sparks.length - 1; i >= 0; i--) {
+      const p = sparks[i];
+      p.px = p.x; p.py = p.y;
+      p.vx *= Math.pow(0.985, step); p.vy = p.vy * Math.pow(0.985, step) + 0.038 * step;
+      p.x += p.vx * step; p.y += p.vy * step;
+      p.life -= p.decay * step;
+      if (p.life <= 0) { sparks.splice(i, 1); continue; }
+      ctx.strokeStyle = p.color;
+      ctx.globalAlpha = Math.max(0, Math.min(1, p.life)) * (0.72 + Math.random() * 0.28);
+      ctx.lineWidth = p.size;
+      ctx.beginPath(); ctx.moveTo(p.px, p.py); ctx.lineTo(p.x, p.y); ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = "source-over";
+    raf = requestAnimationFrame(frame);
+  }
+  function onVisibility() {
+    if (closed) return;
+    if (document.hidden) { cancelAnimationFrame(raf); raf = 0; }
+    else if (!reduced && !raf) { last = performance.now(); raf = requestAnimationFrame(frame); }
+  }
+  const autoClose = setTimeout(close, 5200);
+  function close() {
+    if (closed) return;
+    closed = true;
+    clearTimeout(autoClose);
+    cancelAnimationFrame(raf);
+    window.removeEventListener("resize", resize);
+    document.removeEventListener("visibilitychange", onVisibility);
+    document.removeEventListener("keydown", onKey, true);
+    overlay.classList.add("is-leaving");
+    setTimeout(() => { overlay.hidden = true; overlay.classList.remove("is-leaving"); }, 580);
+  }
+  function onKey(ev) { if (ev.key === "Escape") { ev.stopPropagation(); close(); } }
+  overlay.addEventListener("click", close);
+  document.addEventListener("keydown", onKey, true);
+
+  if (!reduced) {
+    resize();
+    window.addEventListener("resize", resize);
+    document.addEventListener("visibilitychange", onVisibility);
+    // Açılışta logonun çevresinde üç patlama birden.
+    const t0 = performance.now();
+    launch(t0); nextLaunch = t0 + 260;
+    setTimeout(() => { if (!closed) launch(performance.now()); }, 520);
+    last = t0;
+    raf = requestAnimationFrame(frame);
+  }
+}
+
 /* ---------- başlangıç ---------- */
 async function init() {
+  initNewYear();
   applyTheme();
   bindEvents();
   $("#greeting-text").textContent = GREETINGS[Math.floor(Math.random() * GREETINGS.length)];
@@ -1437,5 +1560,5 @@ async function init() {
 }
 if (typeof document !== "undefined") document.addEventListener("DOMContentLoaded", init);
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { chatToRow, rowToChat, mergeChats, fetchRemoteChats, pushChats, deleteRemoteChats, normalizeChatIds, loadChats, saveChats, state, chatsKey, CHATS_KEY, guestUsed, guestRemaining, GUEST_LIMIT };
+  module.exports = { chatToRow, rowToChat, mergeChats, fetchRemoteChats, pushChats, deleteRemoteChats, normalizeChatIds, loadChats, saveChats, state, chatsKey, CHATS_KEY, guestUsed, guestRemaining, GUEST_LIMIT, isNewYearPeriod, initNewYear };
 }

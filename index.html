@@ -345,6 +345,18 @@
   </div>
 </div>
 
+<!-- ============ YILBAŞI KARŞILAMASI (logonun arkasında havai fişek) ============ -->
+<div id="newyear-overlay" class="newyear-overlay" hidden role="dialog" aria-modal="true" aria-label="Mutlu Yıllar">
+  <canvas id="newyear-canvas" aria-hidden="true"></canvas>
+  <div class="newyear-center">
+    <svg class="newyear-logo" aria-hidden="true"><use href="#logo-mark"/></svg>
+    <div class="newyear-title">Mutlu Yıllar!</div>
+    <div class="newyear-sub">DeepChat ile yeni yılda da buradayız</div>
+  </div>
+  <button type="button" class="newyear-close" id="newyear-close" aria-label="Kapat"><svg><use href="#i-x"/></svg></button>
+  <div class="newyear-hint">Kapatmak için dokun</div>
+</div>
+
 <div class="toast" id="toast" hidden></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
