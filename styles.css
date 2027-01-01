@@ -231,30 +231,34 @@ html[data-theme="dark"] .new-chat-btn{background:#2C2C30;box-shadow:none}
 html[data-theme="dark"] .preview-tag{background:#3A3013;color:#F0D48A}
 
 /* Mesaj kutusu */
-.composer-wrap{width:100%;max-width:815px;margin:0 auto;padding:0 20px 18px}
+.composer-wrap{width:100%;max-width:815px;min-width:0;margin:0 auto;padding:0 20px 18px}
 .chat-view.has-messages .composer-wrap{padding-bottom:10px}
 /* Boş sohbette selamlama + kutu ekranın ortasında durur (mesaj gelince kutu alta iner) */
 .chat-view:not(.has-messages) .scroll-area{flex:0 1 auto;margin-top:auto}
 .chat-view:not(.has-messages) .composer-wrap{margin-bottom:auto}
 .chat-view:not(.has-messages) .empty-state{padding-bottom:28px}
 .composer{
+  width:100%;min-width:0;
   background:var(--composer-bg);border:1px solid var(--border);border-radius:var(--radius);
   box-shadow:var(--composer-shadow);padding:14px 14px 10px;
 }
 .composer:focus-within{border-color:var(--blue-soft-border)}
 #composer-input{
-  width:100%;border:none;outline:none;resize:none;background:none;
+  width:100%;min-width:0;border:none;outline:none;resize:none;background:none;
   font-size:15.5px;line-height:1.5;max-height:180px;padding:2px 6px 8px;
 }
 #composer-input::placeholder{color:var(--faint)}
-.composer-row{display:flex;justify-content:space-between;align-items:center;gap:8px}
-.composer-left,.composer-right{display:flex;align-items:center;gap:8px}
+.composer-row{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;min-width:0}
+.composer-left{display:flex;align-items:center;gap:8px;flex:1 1 auto;min-width:0}
+.composer-right{display:flex;align-items:center;gap:8px;flex:none;margin-left:auto}
 .toggle-pill{
   position:relative;display:flex;align-items:center;gap:6px;height:34px;padding:0 14px;
+  flex:0 1 auto;min-width:0;
   border:1px solid var(--border);border-radius:999px;font-size:13.5px;font-weight:500;
   background:var(--composer-bg);color:var(--text);white-space:nowrap;
 }
-.toggle-pill svg{width:16px;height:16px}
+.toggle-pill svg{width:16px;height:16px;flex:none}
+.toggle-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .toggle-pill.is-on{background:var(--blue-soft);border-color:var(--blue-soft-border);color:var(--blue-strong)}
 .toggle-pill .tooltip{
   position:absolute;bottom:calc(100% + 9px);left:50%;transform:translateX(-50%) translateY(3px);
@@ -451,10 +455,22 @@ a.source-item:hover{background:var(--hover)}
   .greeting-mark{width:27px;height:27px}
   .empty-state{justify-content:center;padding-bottom:10px}
   .messages{padding:8px 16px 20px}
-  .composer-wrap{padding:0 12px 12px}
-  .composer{padding:12px 10px 8px;border-radius:22px}
-  .toggle-pill{padding:0 11px;font-size:13px}
+  .composer-wrap{padding:0 10px 10px}
+  .composer{padding:11px 9px 8px;border-radius:22px}
+  .composer-row{gap:6px}
+  .composer-left{gap:6px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  .composer-left::-webkit-scrollbar{display:none}
+  .composer-right{gap:4px}
+  .composer-right .icon-btn{padding:6px}
+  .composer-right .icon-btn svg{width:18px;height:18px}
+  .toggle-pill{
+    height:33px;gap:5px;
+    padding:0 clamp(7px,2vw,10px);
+    font-size:clamp(11px,3.2vw,12.5px);
+  }
+  .toggle-pill svg{width:14px;height:14px}
   .toggle-pill .tooltip{display:none}
+  .send-btn{width:35px;height:35px}
   .msg-user-bubble{max-width:88%}
   .settings-modal{flex-direction:column;height:min(640px,94dvh)}
   .settings-nav{
@@ -468,6 +484,16 @@ a.source-item:hover{background:var(--hover)}
   .auth-box{max-width:360px}
   .sources-modal{max-width:calc(100vw - 16px);max-height:92dvh;border-radius:18px}
   .modal-overlay{padding:8px}
+}
+@media (max-width:380px){
+  .composer-wrap{padding:0 8px 8px}
+  .composer{padding:10px 8px 7px}
+  .composer-row,.composer-left{gap:5px}
+  .toggle-pill{height:32px;gap:4px;padding:0 7px;font-size:11.5px}
+  .toggle-pill svg{width:14px;height:14px}
+  .composer-right{gap:2px}
+  .composer-right .icon-btn{padding:5px}
+  .send-btn{width:34px;height:34px}
 }
 .moved-logo{width:72px;height:72px;display:block;margin:6px auto 14px}
 .moved-stay{display:block;margin:12px auto 0;background:none;border:none;color:var(--muted);font-size:14px;cursor:pointer;padding:6px 10px}
